@@ -27,5 +27,3 @@ docs-qa = "docs_qa:main"
 [tool.setuptools]
 py-modules = ["docs_qa"]
 
-[tool.setuptools.package-data]
-docs_qa = ["py.typed"]
