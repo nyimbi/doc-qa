@@ -94,15 +94,27 @@ A documentation gate should therefore gate the document, not the author: does it
 
 ## 9. What changed in docs-qa
 
-The gate gained four carrier and metadata rules and three fixes:
+The research became 71 rules, three removal modes and a set of explicit refusals.
 
-- `TY010` reports bidirectional controls; `TY011` reports Unicode tag characters; `TY012` reports variation selectors with no emoji base; `TY006` keeps the other invisible characters.
-- `XSCRIPT001` reports a word that mixes Latin with Cyrillic or Greek letters.
-- `META001` reports generator or model keys in front matter; `META002` reports tool signatures in comments.
-- `--strip-watermarks` removes carriers only; `--fix` includes them; both preserve the zero-width joiner and the emoji variation selector inside an emoji sequence.
-- `--strip-metadata` removes front matter tool keys and tool-signature comments, and does nothing unless asked.
+Slop detection and removal:
 
-The slop lists also gained phrases from the field guide, with the same split as before: unambiguous tells are errors, context-dependent words are warnings, and quoted or code text is skipped.
+- Phrase lists split into errors, warnings and context-dependent words, with quoted and code text skipped.
+- `SLOP011` repeated sentence openings, `SLOP012` formulaic headings, `SLOP013` vague attribution, `SLOP014` density per 1,000 words with the worst paragraph located.
+- `SLOP015` uniform sentence lengths, `SLOP016` hedging density, `SLOP017` nominalisation density, `SLOP018` long sentences, `SLOP019` repeated phrases.
+- `--fix` for filler and chatbot artifacts, `--rewrite-slop` for neutral replacements of stock words, `--slop-score` for density on every document.
+
+Carriers and provenance:
+
+- `TY006`, `TY010`, `TY011` and `TY012` cover zero-width characters, bidi controls, tag characters and variation selectors, with an expanded set of format controls and space variants. The fixes keep emoji joiners and the emoji variation selector inside emoji.
+- `META001` and `META002` report tool metadata in front matter and comments; `--strip-metadata` removes it only when asked.
+- The Unicode UTS #39 confusables table, 1,792 non-ASCII characters mapped to ASCII, drives `XSCRIPT001` for mixed-script words and `XSCRIPT002` for lookalike link text and hosts.
+- `--assets` detects C2PA markers, EXIF and XMP in linked local images and PDFs. It reports and never edits binaries.
+- `--stdin` runs the same prose rules on commit messages and other text.
+
+Calibration and scope:
+
+- `bench/fetch_slopbench.py`, `fetch_slopfinder.py` and `calibrate.py` measure the rules against the available corpora. The density default is resolved at 8, precision-first, with a named re-open trigger.
+- The scope contract in `WATERMARKS.md` fixes what the gate will and will not do: it removes carriers and text metadata, detects asset metadata, and refuses statistical detection, binary rewriting, image forensics and authorship verdicts.
 
 ## 10. Disputes and unknowns
 

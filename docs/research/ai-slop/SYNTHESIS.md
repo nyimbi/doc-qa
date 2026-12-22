@@ -54,7 +54,7 @@ is approximately standard normal under the null hypothesis of no watermark, so a
 
 - How well watermark removal works outside the tested models, lengths and schemes is unsettled.
 - C2PA adoption and verifier behaviour across platforms are unsettled; a manifest's presence is not proof of honesty, only of a signed assertion.
-- Detection-independent slop measurement has no benchmark: marker precision and recall on documentation, especially non-native and translated English, are unknown (F-SLOP-12).
+- Detection-independent slop measurement has no editor-judged documentation benchmark: the density default is calibrated against authorship and perceived-slop proxies, not documentation, and non-native and translated English remain untested (F-SLOP-12).
 - Whether removing a watermark is legitimate depends on context (privacy, whistleblowing, fraud). The gate takes no position and removes no statistical mark.
 
 ## Implications for the gate
@@ -62,17 +62,17 @@ is approximately standard normal under the null hypothesis of no watermark, so a
 | Mechanism | Detection | Removal |
 |---|---|---|
 | Statistical watermark | Requires the key or a recovered approximation; not attempted | Rewriting, which the gate does not do |
-| Unicode carrier | Deterministic, by code point | Strip, except joiners and the emoji variation selector inside emoji |
-| Confusable or mixed script | Deterministic, by script ranges | Report only; normalising breaks names and code |
-| Tool metadata | Deterministic, by key and comment pattern | Strip only on an explicit flag |
-| Style markers | Phrase and structure heuristics | Safe filler and artifact removal; the rest is a finding |
+| Unicode carrier | Deterministic, by code point, with an expanded format-control inventory | Strip, except joiners and the emoji variation selector inside emoji |
+| Confusable or mixed script | Deterministic, from the UTS #39 table | Report only, including lookalike link text; normalising breaks names and code |
+| Tool and asset metadata | Deterministic for text keys and comments; C2PA, EXIF and XMP markers in linked assets | Strip text metadata only on an explicit flag; assets are never edited |
+| Style markers | Phrase lists, structure, density, sentence profile | Safe filler and artifact removal; opt-in neutral rewrite; the rest is a finding |
 
 The gate reports what it can see and states what it cannot. A clean run is not a certificate of human authorship, and a marked run is not an accusation.
 
 ## Gaps and next research
 
-- A judged corpus of documentation with per-marker precision and recall.
+- An editor-judged documentation corpus with per-marker precision and recall. The calibration decision and its re-open trigger are in `bench/RESULTS.md`.
 - Non-English and translated prose; the current lists are English.
-- Asset-level provenance: DOCX, PDF, image EXIF and C2PA manifests.
+- DOCX and HTML asset metadata; images and PDFs are detected but not verified or edited.
 - Verifier behaviour for C2PA in common publishing pipelines.
 - Re-review when a production watermark reports a robustness change or a new removal attack is published.

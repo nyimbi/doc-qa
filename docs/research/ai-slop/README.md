@@ -70,6 +70,20 @@ All sources are archived under `docs/research/sources/` with raw bytes, a text c
 - Tool metadata in front matter and comments is reported. `--strip-metadata` removes it only when asked, because a repository may want to keep provenance.
 - No statistical watermark detection or removal is attempted. The gate has no key, no model and no corpus, and the research shows that even keyed schemes are removable by rewriting.
 - The tool states its boundary in every report: a clean run means no found markers, not human authorship.
+- A second implementation pass added the sentence-structure profile, the UTS #39 confusables table, linked-asset provenance detection, `--stdin` and the calibration bench. Calibration and watermark scope are resolved in `bench/RESULTS.md` and `WATERMARKS.md`.
+
+## Traceability
+
+| Finding | Implementation | Evidence |
+|---|---|---|
+| F-SLOP-01 | `SLOP001`, `SLOP003`, `SLOP007`, `SLOP008`, `SLOP010`, density | Canary and tests |
+| F-SLOP-02, F-SLOP-11 | No authorship verdict; every report states the boundary | README, report |
+| F-SLOP-03 to 06 | Statistical detection and removal refused | `WATERMARKS.md` scope contract |
+| F-SLOP-07 | `TY006`, `TY010`, `TY011`, `TY012`, carrier stripping | Canary and carrier tests |
+| F-SLOP-08 | `XSCRIPT001`, `XSCRIPT002`, `confusables.py` | Confusable tests |
+| F-SLOP-09 | `--assets` detects C2PA, EXIF and XMP; no verification | Asset test |
+| F-SLOP-10 | Production watermark treated as a boundary, not a feature | `WATERMARKS.md` |
+| F-SLOP-12 | Style gate framing, density and sentence profile | Research report, bench |
 
 ## Rejected options
 

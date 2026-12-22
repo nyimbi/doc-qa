@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.2
+
+Folded the later research and implementation into the research documents.
+
+- The report's "what changed" section now lists the full rule set: sentence profile, density, rewrites, UTS #39 confusables, asset provenance and stdin.
+- The synthesis implications and gaps match the shipped behaviour and the calibration decision.
+- The research note has a traceability table from each finding to its rule, flag or explicit refusal.
+
 ## 2.6.1
 
 Closed the two open items.
