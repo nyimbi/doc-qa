@@ -378,3 +378,7 @@ The source is tab-indented, matching the house Python style. The tool itself has
 ## History
 
 See [CHANGELOG.md](CHANGELOG.md) for the 2.0.0 rewrite and the 1.x rule set.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
