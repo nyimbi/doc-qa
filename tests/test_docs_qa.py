@@ -1,0 +1,263 @@
+"""Tests for docs-qa. Run: python3 -m unittest discover -s ~/.claude/scripts/tests"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import docs_qa as dq  # noqa: E402
+
+
+def write(root: Path, name: str, body: str) -> Path:
+	path = root / name
+	path.parent.mkdir(parents=True, exist_ok=True)
+	path.write_text(body, encoding="utf-8")
+	return path
+
+
+def check(root: Path, name: str) -> list:
+	doc = dq.parse_document(root / name, root, (root / name).read_text(encoding="utf-8"))
+	ctx = dq.Context(root, dq.Config(excludes=[]), [], dict(dq.CANARY_LINKS))
+	ctx.docs[doc.path.resolve()] = doc
+	return dq.check_doc(doc, ctx)
+
+
+class CanaryTest(unittest.TestCase):
+	def test_every_rule_fires_and_clean_passes(self):
+		self.assertEqual(dq.canary(), 0)
+
+
+class ParserTest(unittest.TestCase):
+	def test_balanced_fence_with_info_closes(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\n```python\nx = 1\n```\n\n```\ny\n```\n")
+			doc = dq.parse_document(root / "a.md", root, (root / "a.md").read_text())
+			self.assertIsNone(doc.fence_open)
+
+	def test_quote_masks_content_but_not_secrets(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\n> ```\n> code\n> ```\n")
+			doc = dq.parse_document(root / "a.md", root, (root / "a.md").read_text())
+			self.assertTrue(doc.masked[3])
+
+	def test_setext_and_explicit_anchor(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "Title\n=====\n\n## Section {#custom}\n")
+			doc = dq.parse_document(root / "a.md", root, (root / "a.md").read_text())
+			self.assertEqual([h.level for h in doc.headings], [1, 2])
+			self.assertIn("custom", doc.anchors)
+
+	def test_table_widths_and_header(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\n| A |  |\n|---|---|\n| 1 | 2 |\n")
+			doc = dq.parse_document(root / "a.md", root, (root / "a.md").read_text())
+			self.assertEqual(doc.tables[0].widths, [2, 2])
+			self.assertEqual(doc.tables[0].empty_header, [1])
+
+	def test_reference_link_resolves(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\n[one][ref]\n\n[ref]: https://example.com\n")
+			doc = dq.parse_document(root / "a.md", root, (root / "a.md").read_text())
+			self.assertIn("ref", doc.used_definitions)
+			self.assertTrue(any(link.target == "https://example.com" for link in doc.links))
+
+	def test_front_matter_is_masked(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "---\ntitle: x\n---\n\n# T\n\ntext\n")
+			doc = dq.parse_document(root / "a.md", root, (root / "a.md").read_text())
+			self.assertTrue(all(doc.masked[:3]))
+			self.assertFalse(doc.masked[6])
+
+
+class RuleTest(unittest.TestCase):
+	def test_dash_in_code_is_not_prose(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\n```\na — b\n```\n")
+			self.assertFalse(any(f.rule == "TY001" for f in check(root, "a.md")))
+
+	def test_secret_value_is_not_echoed(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nAKIAIOSFODNN7EXAMPLE\n")
+			findings = [f for f in check(root, "a.md") if f.rule == "SEC002"]
+			self.assertTrue(findings)
+			self.assertNotIn("IOSFODNN7EXAMPLE", findings[0].message)
+
+	def test_case_mismatch_is_separate_from_dead(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "Target.md", "# T\n")
+			write(root, "a.md", "# T\n\n[a](target.md)\n")
+			rules = {f.rule for f in check(root, "a.md")}
+			self.assertIn("LINK007", rules)
+			self.assertNotIn("LINK001", rules)
+
+	def test_anchor_checks_use_target_headings(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "t.md", "# A heading\n")
+			write(root, "a.md", "# T\n\n[ok](t.md#a-heading) [bad](#nowhere)\n")
+			rules = {f.rule for f in check(root, "a.md")}
+			self.assertIn("LINK002", rules)
+			self.assertNotIn("LINK001", rules)
+
+	def test_ignore_directive_expires(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nA — b <!-- docs-qa: ignore TY001 until=2020-01-01 -->\n")
+			rules = {f.rule for f in check(root, "a.md")}
+			self.assertIn("TY001", rules)
+			self.assertIn("IG001", rules)
+
+	def test_disable_block_suppresses_until_enable(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\n<!-- docs-qa: disable TY001 -->\n\nA — b\n\n<!-- docs-qa: enable TY001 -->\n\nC — d\n")
+			findings = [f for f in check(root, "a.md") if f.rule == "TY001"]
+			self.assertEqual(len(findings), 1)
+
+	def test_quoted_slop_is_not_flagged(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", '# T\n\n"world-class" is a phrase this document discusses.\n')
+			self.assertFalse(any(f.rule == "SLOP001" for f in check(root, "a.md")))
+
+	def test_slop_outside_quotes_is_an_error(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nThe result is world-class.\n")
+			findings = [f for f in check(root, "a.md") if f.rule == "SLOP001"]
+			self.assertEqual(findings[0].severity, "error")
+
+
+class ConfigTest(unittest.TestCase):
+	def test_pyproject_table_and_severity_override(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "pyproject.toml", '[tool.docs-qa]\nexclude=["vendored"]\n[tool.docs-qa.rules.SLOP001]\nseverity="warning"\n')
+			cfg, path = dq.load_config(root, None)
+			self.assertEqual(cfg.severity["SLOP001"], "warning")
+			self.assertIn("vendored", cfg.excludes)
+			self.assertEqual(path.name, "pyproject.toml")
+
+	def test_unknown_key_warns(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, ".docs-qa.toml", 'strict = true\nstirct = true\n')
+			cfg, _ = dq.load_config(root, None)
+			self.assertTrue(any("stirct" in warning for warning in cfg.warnings))
+
+	def test_disabled_rule_produces_nothing(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nA — b\n")
+			doc = dq.parse_document(root / "a.md", root, "# T\n\nA — b\n")
+			cfg = dq.Config(excludes=[], enabled={"TY001": False})
+			ctx = dq.Context(root, cfg, [], {})
+			self.assertFalse(any(f.rule == "TY001" for f in dq.check_doc(doc, ctx)))
+
+
+class OutputTest(unittest.TestCase):
+	def setUp(self):
+		self.root = Path("/tmp/docs-qa-root")
+		self.finding = dq.Finding("error", "TY001", self.root / "a.md", 3, "em dash, 100%")
+
+	def test_json_shape(self):
+		payload = json.loads(dq.render_json([self.finding], self.root, {"files": 1}, 0.1))
+		self.assertEqual(payload["summary"]["errors"], 1)
+		self.assertEqual(payload["findings"][0]["rule"], "TY001")
+
+	def test_sarif_shape(self):
+		payload = json.loads(dq.render_sarif([self.finding], self.root))
+		self.assertEqual(payload["version"], "2.1.0")
+		self.assertEqual(payload["runs"][0]["results"][0]["ruleId"], "TY001")
+		self.assertTrue(payload["runs"][0]["tool"]["driver"]["rules"])
+
+	def test_github_escaping(self):
+		line = dq.render_github([self.finding], self.root)
+		self.assertIn("::error file=a.md,line=3", line)
+		self.assertIn("100%25", line)
+
+
+class BaselineTest(unittest.TestCase):
+	def test_baseline_suppresses_and_reports_stale(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			finding = dq.Finding("error", "TY001", root / "a.md", 1, "em dash")
+			path = root / ".docs-qa-baseline.json"
+			dq.write_baseline([finding], root, path)
+			kept, stale = dq.apply_baseline([finding], root, path)
+			self.assertEqual(kept, [])
+			self.assertEqual(stale, [])
+			kept, stale = dq.apply_baseline([], root, path)
+			self.assertEqual(len(stale), 1)
+
+
+class FixTest(unittest.TestCase):
+	def test_fix_removes_filler_and_artifacts_but_not_code(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nI hope this helps.\n\nIn order to start, run it.\n\n```\nin order to\n```\n")
+			doc = dq.parse_document(root / "a.md", root, (root / "a.md").read_text())
+			text, changes = dq.fix_text(doc)
+			self.assertGreater(changes, 0)
+			self.assertNotIn("I hope this helps", text)
+			self.assertIn("To start, run it.", text)
+			self.assertIn("in order to", text)
+			self.assertTrue(text.endswith("\n"))
+
+
+class LinkGuardTest(unittest.TestCase):
+	def test_private_targets_are_refused(self):
+		for url in ("http://127.0.0.1/x", "http://10.0.0.5/", "http://169.254.169.254/", "http://localhost/"):
+			ok, _ = dq.url_allowed(url, set())
+			self.assertFalse(ok, url)
+
+	def test_explicit_allow_host_wins(self):
+		ok, _ = dq.url_allowed("http://localhost/", {"localhost"})
+		self.assertTrue(ok)
+
+
+class CliTest(unittest.TestCase):
+	def run_cli(self, root, *args):
+		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root), *args],
+			capture_output=True, text=True)
+
+	def test_clean_exit_and_json(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# Clean\n\nText.\n")
+			result = self.run_cli(root, "--format", "json")
+			self.assertEqual(result.returncode, 0, result.stderr)
+			self.assertEqual(json.loads(result.stdout)["summary"]["errors"], 0)
+
+	def test_error_exit_and_fix(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nIn order to start, run it. ")
+			self.assertEqual(self.run_cli(root).returncode, 1)
+			self.run_cli(root, "--fix")
+			self.assertEqual(self.run_cli(root).returncode, 0)
+
+	def test_strict_fails_on_warning(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nTrailing \n")
+			self.assertEqual(self.run_cli(root).returncode, 0)
+			self.assertEqual(self.run_cli(root, "--strict").returncode, 1)
+
+
+if __name__ == "__main__":
+	unittest.main()

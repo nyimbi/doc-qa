@@ -1,0 +1,374 @@
+# docs-qa
+
+A deterministic gate for human-facing Markdown. It checks typography, structure, links, secrets, accessibility and AI slop, and it stops a document before review when something mechanical is wrong.
+
+Standard-library Python. No network unless asked. Fifty-five rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
+
+## Why this exists
+
+A document can be well argued and still unusable: a dead link, an anchor that points nowhere, a table whose columns do not line up, a pasted key, a house style broken by an em dash, or a paragraph that opens with `in today's rapidly evolving landscape`. Each is cheap to catch and expensive to find in review. The gate clears the mechanical class so a human reviewer can spend attention on whether the document is true.
+
+It is not a prose judge. Where judgement is needed, a rule raises a finding and a person decides. The exception is a short list of unambiguous AI tells, which are errors: a document that contains them is not finished.
+
+## Design principles
+
+- Deterministic. The same bytes produce the same findings, in the same order, on every machine.
+- Dependency free. Python 3.11 or newer and nothing else, so any project can run it from a checkout.
+- Parsed, not guessed. Headings, fences, tables and links come from a parser with line numbers, not from regular expressions over raw text.
+- Self-verifying. Every rule carries a canary document that must trigger it, plus a clean document that must produce nothing.
+- Quiet by default. Warnings do not fail a build unless the repository asks with `--strict`.
+- Honest about scope. The gate proves facts about files. It does not prove that a claim is true.
+
+## Install
+
+```bash
+uv tool install /path/to/doc_qa
+pipx install /path/to/doc_qa
+```
+
+Or run it from the checkout with no installation:
+
+```bash
+python3 docs_qa.py --root .
+```
+
+The package installs one console script, `docs-qa`.
+
+## Quick start
+
+```bash
+docs-qa                              # scan the repository
+docs-qa docs README.md               # scan what you name
+docs-qa --root . --errors-only       # errors and the summary
+docs-qa --root . --strict            # warnings fail too
+docs-qa --root . --format sarif -o docs-qa.sarif
+docs-qa --root . --fix --diff        # preview safe fixes
+```
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | No errors. Warnings are allowed unless `--strict` |
+| 1 | Findings at or above the failing level |
+| 2 | Usage, configuration or internal error |
+
+Text output is stable and sorted:
+
+```text
+docs/guide.md:12: error TY001 em dash
+docs/guide.md:40: warning LINK008 bare URL in prose; link descriptive text instead
+docs-qa: 1 errors, 1 warnings, 42 files in 0.31s
+```
+
+## Rules
+
+`docs-qa --list-rules` prints the catalogue; `docs-qa --explain TY001` prints one rule with its canary.
+
+| Rule | Severity | Fixable | What it catches |
+|---|---|---|---|
+| `DOC001` | error |  | empty document |
+| `DOC002` | warning |  | no heading |
+| `DOC003` | warning |  | no H1 heading |
+| `DOC004` | warning |  | multiple H1 headings |
+| `DOC005` | error |  | binary content or NUL byte |
+| `FM001` | warning |  | front matter opened and never closed |
+| `MD001` | error |  | unbalanced code fence |
+| `MD003` | warning |  | heading level jumps |
+| `MD004` | error |  | table column counts differ |
+| `MD005` | error |  | empty heading |
+| `MD006` | warning |  | duplicate heading anchor |
+| `MD007` | warning |  | code block without a language |
+| `MD008` | warning |  | undefined reference link |
+| `MD009` | warning |  | unused reference definition |
+| `MD010` | error |  | unclosed HTML comment |
+| `TY001` | error |  | em dash |
+| `TY002` | error |  | en dash |
+| `TY003` | warning |  | double hyphen used as a dash |
+| `TY004` | warning | yes | curly quote |
+| `TY005` | warning | yes | trailing whitespace |
+| `TY006` | error | yes | invisible Unicode character |
+| `TY007` | warning | yes | unusual space character |
+| `TY008` | warning | yes | no final newline |
+| `TY009` | warning | yes | three or more blank lines |
+| `SLOP001` | error |  | stock phrase |
+| `SLOP010` | warning |  | context-dependent stock word |
+| `SLOP002` | warning |  | most list items start with a bold label |
+| `SLOP003` | error |  | generic closing or outlook |
+| `SLOP004` | error |  | not-only construction |
+| `SLOP005` | warning |  | title-case heading |
+| `SLOP006` | warning |  | emoji or symbol in heading |
+| `SLOP007` | error |  | filler phrase |
+| `CLAIM001` | warning |  | status claim needs evidence |
+| `SEC001` | error |  | private key committed |
+| `SEC002` | error |  | cloud access key committed |
+| `SEC003` | error |  | source-host token committed |
+| `SEC004` | error |  | API key committed |
+| `SEC005` | error |  | chat token committed |
+| `SEC006` | error |  | payment live key committed |
+| `SEC007` | error |  | cloud API key committed |
+| `SEC008` | error |  | JSON Web Token committed |
+| `SEC009` | warning |  | credential-shaped assignment |
+| `LINK001` | error |  | dead local link |
+| `LINK002` | warning |  | missing anchor |
+| `LINK003` | warning |  | workspace link not mounted |
+| `LINK004` | error |  | dead external link |
+| `LINK005` | warning |  | external link refused or rate limited |
+| `LINK006` | warning |  | non-descriptive link text |
+| `LINK007` | warning |  | local link has the wrong case |
+| `LINK008` | warning |  | bare URL in prose |
+| `A11Y001` | warning |  | image without alt text |
+| `A11Y002` | warning |  | image alt text is a filename or filler |
+| `A11Y003` | warning |  | table header cell is empty |
+| `SLOP008` | error | yes | chatbot artifact |
+| `SLOP009` | error |  | not-just construction |
+
+### Slop policy
+
+Slop is split by how confidently it can be judged, because a false positive costs more than a missed phrase.
+
+- Errors: chatbot artifacts, filler (`in order to`, `due to the fact that`), generic closings, the `not only ... but` frame, the `not just X, it is Y` frame, and marketing superlatives such as `world-class`.
+- Warnings: words that are slop in an abstract sentence and the domain's own term in a technical one, such as `landscape`, `leverage`, `underscore`, `showcase`, `pivotal`, `holistic` and `seamless`.
+- Quoted text and code are skipped. A document may discuss `"world-class"` without failing.
+- `--strict` promotes the warning class for a repository that wants zero tolerance.
+- `--fix` removes what can be removed without changing meaning; the rest stays a finding.
+
+The rule of thumb: a phrase a reader could delete without losing information is an error; a phrase that may carry technical meaning is a warning.
+
+## Configuration
+
+The gate reads `pyproject.toml` under `[tool.docs-qa]` (or `[tool.docs_qa]`), else `.docs-qa.toml`. Unknown keys produce `CFG001`, so a typo cannot silently switch a policy off.
+
+```toml
+[tool.docs-qa]
+strict = true
+exclude = ["generated", "vendor/**"]
+baseline = ".docs-qa-baseline.json"
+
+[tool.docs-qa.rules.SLOP010]
+severity = "error"
+
+[tool.docs-qa.rules.MD007]
+enabled = false
+
+[tool.docs-qa.slop]
+extra = ["circle back", "low-hanging fruit"]
+
+[tool.docs-qa.links]
+ttl = 604800
+allow_hosts = ["docs.internal.example"]
+```
+
+Keys:
+
+| Key | Meaning |
+|---|---|
+| `exclude` | Extra path globs or directory names to skip |
+| `strict` | Treat warnings as errors |
+| `ignore` | Rule globs disabled everywhere (legacy 1.x key) |
+| `rules.ID.severity` | `error`, `warning` or `note` |
+| `rules.ID.enabled` | `false` removes the rule |
+| `slop.extra` | Extra stock phrases for `SLOP001` |
+| `baseline` | Default baseline file |
+| `links.ttl` | Seconds a cached external result stays valid |
+| `links.allow_hosts` | Hosts exempt from the private-address guard |
+
+Per-rule severity is an escape hatch for a repository that disagrees with a default. It is visible in review, unlike a silent edit to the tool.
+
+## Suppressing a finding
+
+Inline, on the line or the line above:
+
+```markdown
+A clause with an em dash. <!-- docs-qa: ignore TY001 reason="quoted source" -->
+```
+
+File level, anywhere in the file:
+
+```markdown
+<!-- docs-qa: ignore-file SLOP001 until=2027-01-01 reason="domain term in this document" -->
+```
+
+A block:
+
+```markdown
+<!-- docs-qa: disable LINK004 -->
+...
+<!-- docs-qa: enable LINK004 -->
+```
+
+Every directive may carry `until=YYYY-MM-DD` and `reason="..."`. An expired directive stops suppressing and produces `IG001` at its line, so a temporary exception cannot become permanent through neglect. `--check-ignores` reports directives that matched nothing (`IG002`) and file-level ignores without a reason (`IG003`).
+
+## Adopting the gate in an existing repository
+
+Years of documents will not be clean on day one. Record the current state and fail only new findings:
+
+```bash
+docs-qa --root . --update-baseline
+docs-qa --root . --baseline .docs-qa-baseline.json
+```
+
+A baseline stores a fingerprint per finding: rule, path and message. It never hides a different problem on the same line. Entries that stop matching are reported as `BASE001`, so the baseline shrinks as the documents improve. Refresh it after reviewing what changed; a blind update turns a baseline into a blindfold.
+
+## Outputs and CI
+
+```bash
+docs-qa --root . --format json
+docs-qa --root . --format sarif -o docs-qa.sarif
+docs-qa --root . --format github
+docs-qa --root . --statistics
+```
+
+| Format | Use |
+|---|---|
+| `text` | A terminal, a pre-commit hook or a log |
+| `json` | Scripts and dashboards, with a summary and one object per finding |
+| `sarif` | GitHub code scanning and other SARIF consumers, with rule metadata and fingerprints |
+| `github` | Workflow annotations (`::error file=...,line=...`) |
+
+Machine formats write the report to stdout and the summary to stderr, so piping into a parser is safe.
+
+A workflow step:
+
+```yaml
+- name: docs-qa
+  run: python3 docs_qa.py --root . --format sarif -o docs-qa.sarif
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: docs-qa.sarif
+```
+
+A pre-commit hook:
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: docs-qa
+        name: docs-qa
+        entry: docs-qa --root . --errors-only
+        language: system
+        types: [markdown]
+        pass_filenames: false
+```
+
+## External links
+
+Off by default: a gate that needs the network fails for the wrong reason.
+
+```bash
+docs-qa --root . --links --timeout 10 --max-links 300
+```
+
+The checker follows redirects, caches results in `.docs-qa-cache.json` for a week (`--refresh` ignores the cache), allows at most eight connections and a configurable delay per host. `404` and `410` are errors. `401`, `403`, `429`, network failures and redirects into private space are warnings.
+
+Requests are guarded against server-side request forgery. Only `http` and `https` are allowed. `localhost`, `.local`, loopback, private, link-local (`169.254.169.254`), multicast and reserved addresses are refused, both on the literal host and on every resolved address, and re-checked on every redirect. `allow_hosts` is the explicit exception for a host you own.
+
+## Safe fixes
+
+```bash
+docs-qa --root . --fix --diff
+docs-qa --root . --fix
+```
+
+`--fix` handles only changes that cannot alter meaning:
+
+- invisible characters, non-breaking and thin spaces
+- trailing whitespace, while keeping two-space hard breaks
+- curly quotes to straight quotes
+- a missing final newline and runs of blank lines
+- filler phrases, with a small replacement table
+- a small set of stock phrases, such as `serves as` to `is`
+- lines that are only a chatbot artifact
+
+Code fences, inline code and front matter are never rewritten. Anything that needs judgement stays a finding and fails the gate until a person rewrites it.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Collect files] --> B[Parse each document]
+  B --> C[Run the rule registry]
+  C --> D[Apply config severities]
+  D --> E[Apply ignores]
+  E --> F[Apply baseline]
+  F --> G[Render]
+```
+
+The parser builds one document object per file: lines, a mask marking code, front matter and HTML blocks, headings with anchors, tables with column widths, links with line and column, reference definitions and anchors. Rules read that object; none of them rescans the file.
+
+The parser covers the CommonMark constructs a documentation gate needs: ATX and setext headings, explicit `{#id}` anchors, fenced and indented code, blockquote fences, front matter, tables, inline and reference links, autolinks, inline HTML, comments and HTML blocks. It is not a full CommonMark implementation and does not try to judge rendering. Two documents can pass and still look wrong; only a reader sees that.
+
+## Proving the gate works
+
+```bash
+docs-qa --canary
+```
+
+Every rule has a canary document that must trigger it, and a clean document that must produce nothing. A rule that stops firing fails the canary. A gate that has never been seen to fail proves nothing.
+
+The unit tests live in [tests/test_docs_qa.py](tests/test_docs_qa.py):
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The suite covers the parser, each rule family, configuration, ignore expiry and blocks, baselines, all output formats, fixes, SSRF refusal and exit codes.
+
+## Adding a rule
+
+1. Write a function that takes the document and the context and returns findings.
+2. Register it with `@rule("XX000", "error", "summary", canary="a document that triggers it")`.
+3. Run `docs-qa --canary`; the new rule is included automatically and must fire.
+4. Add a unit test for the behaviour the canary cannot express.
+5. Add the rule to the table above by running `docs-qa --list-rules`.
+6. Update [CHANGELOG.md](CHANGELOG.md).
+
+Rules keep their ids forever. A rule that changes meaning gets a new id, so existing ignores stay honest.
+
+## Design decisions and limits
+
+| Decision | Reason | Cost |
+|---|---|---|
+| Standard library only | Runs anywhere, including a locked-down CI image | No CommonMark library and no rich terminal output |
+| Parsed documents | Line numbers and structure that regex cannot provide | A parser to maintain |
+| Phrase-based slop | Predictable and explainable | Misses a well-disguised tell; some words need context |
+| Slop as errors for unambiguous tells | The request is that documents ship without them | A repository with older prose needs fixes, ignores or config |
+| External checks opt-in | A build should not fail because a site is down | Link rot is only caught when the flag is used |
+| Baseline support | Adoption is possible in a large repository | A baseline can hide old problems if it is never reviewed |
+| No cache for parsing | A Markdown file is cheap to read | Large trees cost more time |
+
+The gate does not judge whether a document is true, well argued or well designed. It removes the mechanical reasons a reader would stop trusting it.
+
+## Migrating from 1.x
+
+- Rule ids are unchanged, so existing ignores keep working.
+- Text output is unchanged: `path:line: severity RULE message`.
+- `.docs-qa.toml` still works; `pyproject.toml` is also read, and the legacy `exclude`, `ignore` and `strict` keys still apply.
+- Slop is stricter: unambiguous tells are errors. Repositories that relied on warnings should fix the text, record an ignore with a reason, or lower the rule's severity.
+- Default excludes gained agent and tool directories, so generated logs do not fail a documentation gate.
+- The script is now a package module with a console entry point. The single-file invocation still works.
+
+## Development
+
+Requirements: Python 3.11 or newer. No third-party packages.
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 docs_qa.py --canary
+python3 docs_qa.py --root . --strict
+```
+
+Before a release:
+
+1. Update the version in `pyproject.toml` and `VERSION`.
+2. Add a [CHANGELOG.md](CHANGELOG.md) entry.
+3. Run the three commands above on Python 3.11, 3.12 and 3.13.
+4. Build and install the wheel in a clean environment, then run `docs-qa --version`.
+
+The source is tab-indented, matching the house Python style. The tool itself has no runtime configuration beyond the command line and the repository config file.
+
+## History
+
+See [CHANGELOG.md](CHANGELOG.md) for the 2.0.0 rewrite and the 1.x rule set.

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docs-qa"
+version = "2.0.0"
+description = "A deterministic gate for human-facing Markdown: structure, links, typography, secrets, accessibility and AI slop"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Nyimbi Odero" }]
+keywords = ["markdown", "documentation", "lint", "quality", "sarif"]
+classifiers = [
+	"Environment :: Console",
+	"Intended Audience :: Developers",
+	"Programming Language :: Python :: 3",
+	"Programming Language :: Python :: 3.11",
+	"Programming Language :: Python :: 3.12",
+	"Programming Language :: Python :: 3.13",
+	"Topic :: Documentation",
+	"Topic :: Software Development :: Quality Assurance",
+]
+
+[project.scripts]
+docs-qa = "docs_qa:main"
+
+[tool.setuptools]
+py-modules = ["docs_qa"]
+
+[tool.setuptools.package-data]
+docs_qa = ["py.typed"]
