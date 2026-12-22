@@ -4,6 +4,7 @@
 
 | Resource | Labels | Licence | Fit |
 |---|---|---|---|
+| [SlopBench](https://zenodo.org/records/24696955) | 1,626 AI texts, 536 hard cases, 87 Gutenberg human controls, paired by source | MIT, public-domain controls | The best open document-level benchmark for AI against human prose; human sources other than Gutenberg are not redistributed |
 | [Bench Labs SlopFinder](https://huggingface.co/datasets/bench-labs/slop-classification) | Human votes on perceived slop, score -1 to +1 | MIT | The only released human-judged slop data found, but samples come from mixed public datasets, including conversation transcripts and short texts |
 | [Shaib et al., Measuring AI Slop in Text](https://arxiv.org/abs/2509.19163) | Expert span annotations over 150 news articles and 100 MS MARCO passages, with a taxonomy and agreement statistics | MIT repository, data page says "Coming soon" as of 2026-12-22 | The right corpus for this task when it is released; the annotation schema is usable now |
 | [Russell et al., human_detectors](https://github.com/jenna-russell/human_detectors) | 300 AP news articles, 150 human and 150 AI, with five annotator votes and detector scores | MIT | Judged documents, but the label is authorship, not quality. Useful as a proxy and as a false-positive check |
@@ -12,6 +13,10 @@
 | CHEAT, M4, TuringBench | Essays, multi-domain and multilingual machine text | Check each dataset card | Authorship proxies with different registers |
 
 ## What the measurements showed
+
+Full tables and caveats are in [RESULTS.md](RESULTS.md). The summary:
+
+On SlopBench, at least 120 words, density at the default threshold flagged 25 of 1,895 AI documents and none of the 87 Gutenberg controls. At threshold 1 it flagged 142 AI documents and 2 human controls.
 
 On the 300 AP news documents from Russell et al. (150 human, 150 AI), with the text as the article body:
 
@@ -26,6 +31,16 @@ On 279 non-neutral votes from SlopFinder (138 slop, 141 clean), density reached 
 These corpora measure authorship or perceived slop on mixed content. Neither is a corpus of editor-judged documentation. Use them to test false positives and to compare rules, not to claim that a rule detects authorship.
 
 The density threshold still needs a judged documentation set. Until then, eight markers per 1,000 words is an editorial default, not a measured optimum.
+
+## Fetching the corpora
+
+```bash
+python3 bench/fetch_slopbench.py --output slopbench.jsonl --include-hard
+python3 bench/fetch_slopfinder.py --output slopfinder.jsonl
+python3 bench/calibrate.py slopbench.jsonl
+```
+
+`fetch_slopbench.py` reads the Zenodo archive in memory, so nothing is extracted onto the filesystem. `fetch_slopfinder.py` aggregates the per-vote records by content hash and drops neutral votes.
 
 ## Building a corpus
 

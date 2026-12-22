@@ -180,7 +180,7 @@ python3 bench/calibrate.py corpus.jsonl --json
 
 [bench/README.md](bench/README.md) lists the corpora, licences and formats. The closest slop-specific resources are Bench Labs SlopFinder, which collects human votes on perceived slop, and Shaib et al., whose expert span annotations are not released yet. HC3, CHEAT, M4, RAID, TuringBench and the Russell news corpus label authorship, so they are proxies: a rule that separates model output from human text may be measuring register rather than slop.
 
-Measured on 300 AP news documents from the Russell corpus (150 human, 150 AI): `SLOP001` reached precision 0.89 at recall 0.28, while `SLOP014` density reached precision 1.0 at recall 0.02 at the default threshold. On 279 non-neutral SlopFinder votes, density reached a best F1 of 0.465. Neither is an editor-judged documentation set, and the density threshold remains an editorial default until one exists.
+Measured on SlopBench (1,895 AI documents and 87 public-domain human controls at 120 words or more): `SLOP001` reached precision 1.0 at recall 0.038, `SLOP010` precision 0.997 at recall 0.160, and density at the default threshold precision 1.0 at recall 0.013, with no human control flagged. On 300 AP news documents from the Russell corpus, `SLOP001` reached precision 0.89 at recall 0.28. On 279 SlopFinder votes, density reached a best F1 of 0.465. The tables, commands and caveats are in [bench/RESULTS.md](bench/RESULTS.md). None is an editor-judged documentation set, and the density threshold remains an editorial default until one exists.
 
 ### Slop density and structure
 
@@ -335,7 +335,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.3.1
+- uses: nyimbi/doc-qa@v2.4.0
   with:
     root: .
     format: github

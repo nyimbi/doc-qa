@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.4.0
+
+The best available corpora, fetched and measured.
+
+Added:
+
+- `bench/fetch_slopbench.py` downloads the SlopBench Zenodo archive in memory and writes calibration JSONL, including the Gutenberg human controls and optional hard cases.
+- `bench/fetch_slopfinder.py` downloads Bench Labs SlopFinder votes, aggregates by content hash and drops neutral votes.
+- `bench/RESULTS.md` records the measurements, threshold tables, false-positive checks and limits.
+
+Measured:
+
+- SlopBench, 1,982 documents at 120 words or more: density at the default threshold flagged 25 of 1,895 AI documents and none of the 87 human controls. `SLOP001` precision 1.0 at recall 0.038; `SLOP010` precision 0.997 at recall 0.160.
+- Russell news, 300 documents: `SLOP001` precision 0.894 at recall 0.280.
+- SlopFinder, 276 non-neutral contents: density best F1 0.468, limited by short, mixed-source texts.
+
+The default density threshold stays at 8: the evidence supports a high-precision warning, not an authorship detector.
+
 ## 2.3.1
 
 Calibration corpora and the measurements that keep the slop claims honest.
