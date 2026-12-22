@@ -45,7 +45,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.2.1"
+VERSION = "2.3.0"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
@@ -770,8 +770,10 @@ FILLER_RE = _alternation(tuple(FILLER))
 CHATBOT_RE = _alternation(tuple([
 	"i hope this helps", "let me know if you", "would you like me to",
 	"here is a comprehensive", "let's dive in", "let us dive in",
-	"you're absolutely right", "great question", "of course!",
-	"as an ai language model", "i cannot browse",
+	"you're absolutely right", "great question", "of course!", "certainly!",
+	"as an ai language model", "i cannot browse", "let's explore", "let's take a look",
+	"here's what you need to know", "without further ado", "dive deeper",
+	"the key takeaway", "it's important to remember", "in this article, we will",
 ]))
 
 
@@ -1159,8 +1161,9 @@ def _has_anchor(doc: Doc, anchor: str) -> bool:
 	return want in {name.lower() for name in doc.anchors} or want == "top"
 # --------------------------------------------------------------------------- extra slop rules
 
-FORMULA_HEADINGS = {"challenges and opportunities", "future outlook", "key takeaways", "final thoughts"}
-VAGUE = re.compile(r"\b(experts|studies|research|analysts|observers|critics|scientists|sources)\s+"
+FORMULA_HEADINGS = {"challenges and opportunities", "future outlook", "key takeaways", "final thoughts",
+	"the road ahead", "looking ahead"}
+VAGUE = re.compile(r"\b(experts|studies|research|analysts|observers|critics|scientists|sources|industry reports|commentators|pundits)\s+"
 	r"(say|show|suggests?|agree|argue|believe|report|indicate)\b", re.I)
 
 
@@ -1198,8 +1201,10 @@ def _slop_weight(doc: Doc, extra: list[str]) -> tuple[float, list[str], int]:
 CHATBOT = [
 	"i hope this helps", "let me know if you", "would you like me to",
 	"here is a comprehensive", "let's dive in", "let us dive in",
-	"you're absolutely right", "great question", "of course!",
-	"as an ai language model", "i cannot browse",
+	"you're absolutely right", "great question", "of course!", "certainly!",
+	"as an ai language model", "i cannot browse", "let's explore", "let's take a look",
+	"here's what you need to know", "without further ado", "dive deeper",
+	"the key takeaway", "it's important to remember", "in this article, we will",
 ]
 NOT_JUST = re.compile(r"\b(?:it is|it'?s|this is|that is)\s+not\s+(?:just|only|merely)\b[^.]{0,80}\b(?:it'?s|it is|but)\b", re.I)
 
@@ -1792,6 +1797,46 @@ SLOP_FIX = [
 	(r"\bin the heart of\b", "in"),
 	(r"\ba testament to\b", "evidence of"),
 ]
+# Applied only with --rewrite-slop: a neutral word for a marketing one, still a change of voice.
+SLOP_REWRITE = [
+	(r"\bworld-class\b", "excellent"),
+	(r"\bbest-in-class\b", "leading"),
+	(r"\bcutting-edge\b", "advanced"),
+	(r"\bgroundbreaking\b", "new"),
+	(r"\brevolutionize\b", "change"),
+	(r"\btransformative\b", "significant"),
+	(r"\bgame-changing\b", "significant"),
+	(r"\bboasts\b", "has"),
+	(r"\bnestled\b", "located"),
+	(r"\brenowned\b", "known"),
+	(r"\bdelve into\b", "examine"),
+	(r"\bdive into\b", "examine"),
+	(r"\bever-evolving\b", "changing"),
+	(r"\bfast-paced world\b", "world"),
+	(r"\bin today's world\b", "today"),
+	(r"\bunlock the potential\b", "make the most"),
+	(r"\bnavigate the complexities\b", "handle"),
+	(r"\ba myriad of\b", "many"),
+	(r"\ba plethora of\b", "many"),
+	(r"\bparadigm shift\b", "change"),
+	(r"\bsupercharge\b", "speed up"),
+	(r"\bunleash\b", "release"),
+	(r"\bstreamline\b", "simplify"),
+	(r"\belevate\b", "improve"),
+	(r"\bharness\b", "use"),
+	(r"\bpivotal\b", "important"),
+	(r"\bcrucial\b", "important"),
+	(r"\bseamless\b", "smooth"),
+	(r"\bvibrant\b", "lively"),
+	(r"\bprofound\b", "deep"),
+	(r"\bholistic\b", "complete"),
+	(r"\bfostering\b", "building"),
+	(r"\bshowcase\b", "show"),
+	(r"\bunderscore\b", "stress"),
+	(r"\bat its core\b", "in essence"),
+	(r"\bthe real question\b", "the question"),
+]
+
 
 
 def _map_outside_code(line: str, fn) -> str:
@@ -1813,7 +1858,18 @@ def _replace_keep_case(pattern: str, replacement: str, text: str) -> str:
 	return re.sub(pattern, sub, text, flags=re.I)
 
 
-def fix_text(doc: Doc, prose: bool = True, carriers: bool = True, metadata: bool = False) -> tuple[str, int]:
+ARTICLE = re.compile(r"\b([Aa]) ((?!one\b|once\b|eu)[aeioAEIO][A-Za-z'-]*)")
+
+
+def _fix_articles(text: str) -> str:
+	def sub(match):
+		article = "An" if match.group(1) == "A" else "an"
+		return f"{article} {match.group(2)}"
+	return ARTICLE.sub(sub, text)
+
+
+def fix_text(doc: Doc, prose: bool = True, carriers: bool = True, metadata: bool = False,
+		rewrite_slop: bool = False) -> tuple[str, int]:
 	changes = 0
 	lines: list[str] = []
 	for i, original in enumerate(doc.lines):
@@ -1836,10 +1892,25 @@ def fix_text(doc: Doc, prose: bool = True, carriers: bool = True, metadata: bool
 				text = text.replace(chr(char), " ")
 			for pattern, replacement in FILLER_FIX + SLOP_FIX:
 				text = _replace_keep_case(pattern, replacement, text)
+			if rewrite_slop:
+				def outside_quotes(chunk: str) -> str:
+					for pattern, replacement in SLOP_REWRITE:
+						chunk = _replace_keep_case(pattern, replacement, chunk)
+					return _fix_articles(chunk)
+				parts, pos = [], 0
+				for quoted in QUOTED.finditer(text):
+					parts.append(outside_quotes(text[pos:quoted.start()]))
+					parts.append(quoted.group(0))
+					pos = quoted.end()
+				parts.append(outside_quotes(text[pos:]))
+				text = "".join(parts)
 			if text != before:
 				changes += 1
 			return text
 
+		if rewrite_slop and original.lstrip().startswith(">"):
+			lines.append(line)
+			continue
 		line = _map_outside_code(line, transform)
 		hard_break = line.endswith("  ") and not line.endswith("   ")
 		if not hard_break:
@@ -2078,6 +2149,7 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--check-ignores", action="store_true", help="report unused and reasonless ignore directives")
 	parser.add_argument("--fix", action="store_true", help="apply safe fixes (whitespace, quotes, filler, artifacts, carriers)")
 	parser.add_argument("--strip-watermarks", action="store_true", help="remove invisible carrier characters only")
+	parser.add_argument("--rewrite-slop", action="store_true", help="with --fix, replace stock phrases with neutral wording")
 	parser.add_argument("--strip-metadata", action="store_true", help="remove tool metadata from front matter and comments")
 	parser.add_argument("--slop-score", action="store_true", help="report slop density for every document")
 	parser.add_argument("--diff", action="store_true", help="with --fix, print the diff and do not write")
@@ -2127,7 +2199,7 @@ def main(argv: list[str] | None = None) -> int:
 	jobs = args.jobs if args.jobs > 0 else ((os.cpu_count() or 1) if len(files) >= 200 else 1)
 
 	started = time.time()
-	if args.fix or args.strip_watermarks or args.strip_metadata:
+	if args.fix or args.strip_watermarks or args.strip_metadata or args.rewrite_slop:
 		changed = 0
 		for path in files:
 			try:
@@ -2135,10 +2207,10 @@ def main(argv: list[str] | None = None) -> int:
 			except (OSError, UnicodeDecodeError):
 				continue
 			doc = parse_document(path, root, text)
-			prose_fix = bool(args.fix)
+			prose_fix = bool(args.fix or args.rewrite_slop)
 			carriers = bool(args.fix or args.strip_watermarks)
 			new_text, changes = fix_text(doc, prose=prose_fix, carriers=carriers,
-				metadata=args.strip_metadata)
+				metadata=args.strip_metadata, rewrite_slop=args.rewrite_slop)
 			if changes and new_text != text:
 				changed += 1
 				if args.diff:

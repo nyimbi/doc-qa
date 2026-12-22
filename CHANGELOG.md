@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.0
+
+Removing slop, not only naming it.
+
+Added:
+
+- `--rewrite-slop` applies a neutral replacement table to stock words (`world-class` to `excellent`, `pivotal` to `important`, `delve into` to `examine`, and similar). Quotes, blockquotes and code are left untouched, and a/an is corrected.
+- `bench/calibrate.py` measures per-rule precision and recall and the best density threshold on a labelled JSONL corpus.
+- More chatbot and opener artifacts (`Certainly!`, `Let's explore`, `in this article, we will`, `dive deeper`).
+- More vague-attribution sources and formulaic headings (`Looking ahead`, `The road ahead`).
+
+Changed:
+
+- The rewrite table is separate from `--fix`, so safe fixes stay conservative by default.
+- Slop density counts high-confidence markers only.
+
 ## 2.2.1
 
 Fixes from the first parallel release.

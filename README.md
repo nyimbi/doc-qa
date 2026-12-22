@@ -51,6 +51,7 @@ docs-qa --root . --errors-only       # errors and the summary
 docs-qa --root . --strict            # warnings fail too
 docs-qa --root . --format sarif -o docs-qa.sarif
 docs-qa --root . --fix --diff        # preview safe fixes
+docs-qa --root . --rewrite-slop --diff  # preview neutral rewrites of stock phrases
 docs-qa --root . --changed            # only files changed since the merge base
 docs-qa --root . --slop-score         # density for every document
 docs-qa --root . -j 0                 # one worker per CPU
@@ -155,6 +156,29 @@ Slop is split by how confidently it can be judged, because a false positive cost
 - `--fix` removes what can be removed without changing meaning; the rest stays a finding.
 
 The rule of thumb: a phrase a reader could delete without losing information is an error; a phrase that may carry technical meaning is a warning.
+
+### Removing slop
+
+Removal is tiered by what can be done without guessing.
+
+1. Carriers and metadata: `--fix`, `--strip-watermarks` and `--strip-metadata` remove invisible characters, tag characters, bidi controls, unusual spaces and tool metadata. This is mechanical and changes no visible glyph, except that emoji joiners and the emoji variation selector are kept.
+2. Filler and artifacts: `--fix` rewrites grammar-safe filler (`in order to` to `to`, `it is important to note that` to `Note that`, `a myriad of` to `many`) and deletes lines that are only a chatbot artifact.
+3. Stock words: `--rewrite-slop` applies a neutral table (`world-class` to `excellent`, `pivotal` to `important`, `delve into` to `examine`, `a testament to` to `evidence of`). It changes voice, so use `--diff` and read the result. Quoted text, blockquotes and code are left alone, and articles are corrected (`a excellent` becomes `an excellent`).
+4. Structure and density: `SLOP011` to `SLOP014` point at repeated openings, formulaic headings, vague attribution and slop density. These are not rewritten. Deleting sentences automatically is how a rewrite loses meaning; a person edits them.
+5. Statistical watermarks: not removable locally, by design.
+
+The gate never sends text to a model, so every rewrite is deterministic and reviewable. If a model rewrites outside the gate, run docs-qa on the result and it will show whether the markers came back.
+
+### Calibration
+
+`bench/calibrate.py` reads a JSONL corpus of `{"text": ..., "label": "slop" | "clean"}` (or `ai` and `human`) and reports per-rule precision and recall at document level, plus the density threshold with the best F1 for `SLOP014`.
+
+```bash
+python3 bench/calibrate.py corpus.jsonl
+python3 bench/calibrate.py corpus.jsonl --json
+```
+
+Public corpora such as HC3, CHEAT, M4, RAID and TuringBench label authorship, not quality. They are a proxy: a rule that separates model output from human text may be measuring register rather than slop. Add editor-judged slop and clean documents for the real target. No public corpus of editor-judged AI slop was found in this research.
 
 ### Slop density and structure
 
@@ -309,7 +333,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.2.1
+- uses: nyimbi/doc-qa@v2.3.0
   with:
     root: .
     format: github

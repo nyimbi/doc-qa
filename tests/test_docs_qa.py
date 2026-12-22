@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -219,6 +220,34 @@ class FixTest(unittest.TestCase):
 			self.assertTrue(text.endswith("\n"))
 
 
+class RewriteSlopTest(unittest.TestCase):
+	def doc(self, body):
+		tmp = tempfile.mkdtemp(prefix="docs-qa-rewrite-")
+		self.addCleanup(shutil.rmtree, tmp, True)
+		root = Path(tmp)
+		write(root, "a.md", body)
+		return dq.parse_document(root / "a.md", root, body)
+
+	def test_rewrite_replaces_stock_but_not_quotes_or_code(self):
+		doc = self.doc('# T\n\nA world-class result, "world-class" by name.\n\n```\nworld-class\n```\n')
+		text, _ = dq.fix_text(doc, rewrite_slop=True)
+		self.assertIn("excellent result", text)
+		self.assertIn('"world-class"', text)
+		self.assertIn("```\nworld-class\n```", text)
+
+	def test_fix_without_rewrite_leaves_stock_phrases(self):
+		doc = self.doc("# T\n\nA world-class result.\n")
+		text, _ = dq.fix_text(doc)
+		self.assertIn("world-class", text)
+
+	def test_rewrite_is_idempotent(self):
+		doc = self.doc("# T\n\nA world-class, seamless, pivotal result.\n")
+		once, _ = dq.fix_text(doc, rewrite_slop=True)
+		doc2 = dq.parse_document(doc.path, doc.root, once)
+		twice, _ = dq.fix_text(doc2, rewrite_slop=True)
+		self.assertEqual(once, twice)
+
+
 class CarrierTest(unittest.TestCase):
 	def test_tag_and_bidi_are_findings(self):
 		with tempfile.TemporaryDirectory() as tmp:
@@ -328,6 +357,22 @@ class SlopTest(unittest.TestCase):
 				"--slop-score", "--format", "json"], capture_output=True, text=True)
 			payload = json.loads(result.stdout)
 			self.assertIn("SLOP014", {f["rule"] for f in payload["findings"]})
+
+
+class CalibrateTest(unittest.TestCase):
+	def test_calibration_runs_on_jsonl(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			rows = [
+				{"label": "slop", "text": "# S\n\n" + ("word " * 130) + "A testament. In order to begin, experts say it works."},
+				{"label": "clean", "text": "# C\n\nThe parser records a heading and its anchor for each section. " * 6},
+			]
+			corpus = root / "corpus.jsonl"
+			corpus.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+			result = subprocess.run([sys.executable, str(ROOT / "bench" / "calibrate.py"), str(corpus)],
+				capture_output=True, text=True)
+			self.assertEqual(result.returncode, 0, result.stderr)
+			self.assertIn("SLOP014 density", result.stdout)
 
 
 class IntegrationTest(unittest.TestCase):
