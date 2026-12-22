@@ -382,7 +382,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.7.0
+- uses: nyimbi/doc-qa@v2.7.1
   with:
     root: .
     format: github

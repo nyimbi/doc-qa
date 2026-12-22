@@ -68,7 +68,7 @@ All sources are archived under `docs/research/sources/` with raw bytes, a text c
 - Emoji joiners and the emoji variation selector are preserved when they sit inside an emoji sequence, because removing them changes what the reader sees.
 - Mixed-script words are reported, never rewritten. The author decides whether a name, a quotation or a code identifier is legitimate.
 - Tool metadata in front matter and comments is reported. `--strip-metadata` removes it only when asked, because a repository may want to keep provenance.
-- No statistical watermark detection or removal is attempted. The gate has no key, no model and no corpus, and the research shows that even keyed schemes are removable by rewriting.
+- No statistical watermark detection or removal is attempted. The gate has no key, no model and no corpus, and the removal studies cited here show that even keyed schemes are removable by rewriting (F-SLOP-04 to F-SLOP-06).
 - The tool states its boundary in every report: a clean run means no found markers, not human authorship.
 - A second implementation pass added the sentence-structure profile, the UTS #39 confusables table, linked-asset provenance detection, `--stdin` and the calibration bench. Calibration and watermark scope are resolved in `bench/RESULTS.md` and `WATERMARKS.md`.
 

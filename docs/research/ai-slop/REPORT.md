@@ -61,7 +61,7 @@ Two exceptions matter for removal. The zero-width joiner and the emoji variation
 
 C2PA defines a manifest as a set of assertions about an asset, a claim that binds them, and a hard binding to the asset's bytes, signed so that a verifier can check integrity against trust anchors (F-SLOP-09). It answers questions such as "was this asset produced by a camera, edited by this tool, and signed by this organisation". It does not answer "who wrote these words", and a missing manifest does not answer it either.
 
-Metadata has the same property in weaker form. EXIF and XMP can record a tool, a device or an edit history; removing them can be legitimate privacy work, and it also removes evidence. A Markdown gate sees none of this unless it inspects linked assets, which is a separate capability.
+Metadata has the same property in weaker form. EXIF and XMP can record a tool, a device or an edit history; removing them can be legitimate privacy work, and it also removes evidence. A Markdown gate can report metadata markers in linked images and PDFs (`--assets`), but it cannot verify a manifest or edit the binary.
 
 ## 6. Removal and what it costs
 
@@ -84,9 +84,13 @@ A documentation gate should therefore gate the document, not the author: does it
 | Find stock phrases, filler, chatbot residue | Yes, as style markers | SLOP001 to SLOP010 |
 | Find invisible carriers | Yes, by code point | TY006, TY010, TY011, TY012 |
 | Remove carriers safely | Yes, with emoji exceptions | `--fix`, `--strip-watermarks` |
-| Report mixed-script words | Yes, as a warning | XSCRIPT001 |
+| Find structure, density and sentence-shape markers | Yes, as warnings | SLOP011 to SLOP019 |
+| Report mixed-script words and lookalike links | Yes, as a warning | XSCRIPT001, XSCRIPT002 |
+| Detect metadata in linked images and PDFs | Yes, markers only | `--assets` |
 | Report tool metadata | Yes | META001, META002 |
 | Remove tool metadata | Yes, on request | `--strip-metadata` |
+| Check a commit message or other text | Yes | `--stdin` |
+| Profile paragraphs for a reader | Yes | `--slop-review` |
 | Detect a statistical watermark | No, without the key | Not attempted |
 | Remove a statistical watermark | No, without rewriting | Not attempted |
 | Verify C2PA provenance | No, in a Markdown scanner | Out of scope |
@@ -94,14 +98,14 @@ A documentation gate should therefore gate the document, not the author: does it
 
 ## 9. What changed in docs-qa
 
-The research became 71 rules, three removal modes and a set of explicit refusals.
+The research became 71 rules, a set of removal modes and a set of explicit refusals.
 
 Slop detection and removal:
 
 - Phrase lists split into errors, warnings and context-dependent words, with quoted and code text skipped.
 - `SLOP011` repeated sentence openings, `SLOP012` formulaic headings, `SLOP013` vague attribution, `SLOP014` density per 1,000 words with the worst paragraph located.
 - `SLOP015` uniform sentence lengths, `SLOP016` hedging density, `SLOP017` nominalisation density, `SLOP018` long sentences, `SLOP019` repeated phrases.
-- `--fix` for filler and chatbot artifacts, `--rewrite-slop` for neutral replacements of stock words, `--slop-score` for density on every document.
+- `--fix` for filler and chatbot artifacts, `--rewrite-slop` for neutral replacements of stock words, `--slop-score` for density on every document, `--slop-review` for a paragraph profile and the reader test.
 
 Carriers and provenance:
 
@@ -122,7 +126,7 @@ Calibration and scope:
 - No benchmark measures slop-marker precision and recall on documentation, and none measures it on non-native or translated English. The lists are heuristics.
 - C2PA adoption is uneven; a verifier's behaviour depends on its trust list.
 - The legitimacy of watermark removal depends on context (privacy, whistleblowing, fraud), which a gate cannot judge.
-- Image and PDF metadata, and C2PA manifests in linked assets, were not inspected.
+- Image and PDF metadata are detected by `--assets`, but C2PA signatures were not verified and no binary was edited.
 
 ## Further reading
 

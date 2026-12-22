@@ -51,7 +51,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.7.0"
+VERSION = "2.7.1"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
@@ -1242,8 +1242,9 @@ def _has_anchor(doc: Doc, anchor: str) -> bool:
 
 FORMULA_HEADINGS = {"challenges and opportunities", "future outlook", "key takeaways", "final thoughts",
 	"the road ahead", "looking ahead"}
-VAGUE = re.compile(r"\b(experts|studies|research|analysts|observers|critics|scientists|sources|industry reports|commentators|pundits)\s+"
-	r"(say|show|suggests?|agree|argue|believe|report|indicate)\b", re.I)
+VAGUE = re.compile(r"\b(experts|studies|analysts|observers|critics|scientists|sources|industry reports|commentators|pundits)\s+"
+	r"(say|show|suggests?|agree|argue|believe|report|indicate)\b"
+	r"|\bresearch\s+(says?|shows?|suggests?|indicates?|finds?)\b", re.I)
 
 
 def _sentences(doc: Doc) -> list[tuple[int, str]]:

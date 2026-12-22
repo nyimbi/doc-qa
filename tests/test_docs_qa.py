@@ -301,6 +301,13 @@ class CarrierTest(unittest.TestCase):
 			self.assertIn("\u200b", text)
 			self.assertIn("In order to", text)
 
+	def test_research_report_is_not_vague_attribution(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nThe research report records the method. Experts report the result.\n")
+			findings = [f for f in check(root, "a.md") if f.rule == "SLOP013"]
+			self.assertEqual(len(findings), 1)
+
 	def test_mixed_script_word_is_reported(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			root = Path(tmp)

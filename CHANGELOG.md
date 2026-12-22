@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.7.1
+
+The reader test applied to the research report itself.
+
+- The report's capability table now includes the structure and sentence rules, `XSCRIPT002`, `--assets`, `--stdin` and `--slop-review`.
+- The provenance section and the unknowns no longer claim that linked assets are invisible to the gate; it detects their metadata markers but does not verify or edit them.
+- The removal count no longer undercounts the modes.
+- `SLOP013` no longer reads the noun phrase `research report` as vague attribution.
+-  no longer reads the noun phrase  as vague attribution.
+
+The mechanical slop profile of the report is zero; the reader test still found stale claims, which is the point of having it.
+
 ## 2.7.0
 
 Reader review mode.
