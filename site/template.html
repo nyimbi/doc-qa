@@ -26,6 +26,7 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
+@media (max-width:600px){.install code{white-space:normal; word-break:break-all}.site nav{gap:.7rem; font-size:.74rem}}
 @media (prefers-reduced-motion: reduce){html{scroll-behavior:auto} *{animation:none!important;transition:none!important}}
 body{
   margin:0; background:var(--paper); color:var(--ink);
@@ -46,9 +47,10 @@ header.site{border-bottom:1px solid var(--line); position:sticky; top:0; backgro
 .site nav a{text-decoration:none; color:var(--muted)}
 .site nav a:hover{color:var(--ink)}
 .hero{padding:clamp(3rem,8vw,6.5rem) 0 clamp(2.5rem,5vw,4rem); display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr); gap:clamp(2rem,5vw,4rem); align-items:center}
-@media (max-width:880px){.hero{grid-template-columns:1fr}}
+@media (max-width:880px){.hero{grid-template-columns:minmax(0,1fr)}}
+.hero>*{min-width:0}
 .eyebrow{font-family:var(--mono); font-size:.78rem; letter-spacing:.14em; text-transform:uppercase; color:var(--accent); margin:0 0 1rem}
-h1{font-family:var(--serif); font-weight:600; font-size:clamp(2.6rem,6vw,4.4rem); line-height:1.03; letter-spacing:-.03em; margin:0 0 1.2rem; max-width:16ch}
+h1{font-family:var(--serif); font-weight:600; font-size:clamp(2.2rem,6vw,4.4rem); line-height:1.03; letter-spacing:-.03em; margin:0 0 1.2rem; max-width:16ch}
 .lede{font-size:clamp(1.05rem,1.6vw,1.25rem); color:var(--muted); max-width:52ch; margin:0 0 1.8rem}
 .lede strong{color:var(--ink); font-weight:600}
 .actions{display:flex; flex-wrap:wrap; gap:.8rem; align-items:center}
@@ -56,7 +58,7 @@ h1{font-family:var(--serif); font-weight:600; font-size:clamp(2.6rem,6vw,4.4rem)
 .btn:hover{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
 .btn.ghost{background:transparent; color:var(--ink)}
 .btn.ghost:hover{color:var(--accent-ink)}
-.install{display:flex; align-items:center; gap:.5rem; margin-top:1.4rem; font-family:var(--mono); font-size:.85rem; border:1px solid var(--line); background:var(--card); padding:.55rem .65rem .55rem .9rem; border-radius:3px; max-width:100%; overflow:auto}
+.install{display:flex; min-width:0; align-items:center; gap:.5rem; margin-top:1.4rem; font-family:var(--mono); font-size:.85rem; border:1px solid var(--line); background:var(--card); padding:.55rem .65rem .55rem .9rem; border-radius:3px; max-width:100%; overflow:auto}
 .install code{background:none; padding:0; color:var(--ink); white-space:nowrap}
 .copy{margin-left:auto; border:1px solid var(--line); background:transparent; color:var(--muted); font-family:var(--mono); font-size:.72rem; padding:.25rem .5rem; border-radius:2px; cursor:pointer}
 .copy:hover{color:var(--ink); border-color:var(--line-strong)}
@@ -70,7 +72,7 @@ h1{font-family:var(--serif); font-weight:600; font-size:clamp(2.6rem,6vw,4.4rem)
 .terminal .warn{color:#e9c46a}
 .terminal .ok{color:#7fd1b9}
 .proof{border-block:1px solid var(--line); display:grid; grid-template-columns:repeat(4,1fr)}
-@media (max-width:700px){.proof{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:700px){.proof{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .proof div{padding:1.1rem clamp(1rem,3vw,1.6rem); border-right:1px solid var(--line)}
 .proof div:last-child{border-right:0}
 .proof b{display:block; font-family:var(--mono); font-size:1.35rem; letter-spacing:-.02em}
@@ -82,7 +84,8 @@ section{padding:clamp(3rem,7vw,5rem) 0}
 .sec-head p{margin:0 0 0 auto; color:var(--muted); font-size:.9rem; max-width:38ch}
 @media (max-width:700px){.sec-head{flex-wrap:wrap}.sec-head p{margin:0; flex-basis:100%}}
 .demo{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1.2rem; align-items:start}
-@media (max-width:880px){.demo{grid-template-columns:1fr}}
+.demo>*{min-width:0}
+@media (max-width:880px){.demo{grid-template-columns:minmax(0,1fr)}}
 .demo-pane{border:1px solid var(--line); background:var(--card); border-radius:4px; overflow:hidden}
 .demo-pane .bar{display:flex; align-items:center; gap:.6rem; padding:.55rem .8rem; border-bottom:1px solid var(--line); font-family:var(--mono); font-size:.72rem; color:var(--muted)}
 .demo textarea{width:100%; min-height:340px; resize:vertical; border:0; padding:1rem; background:var(--card); color:var(--ink); font-family:var(--mono); font-size:.8rem; line-height:1.7; display:block}
@@ -108,14 +111,14 @@ table.rules code{font-size:.78rem; white-space:nowrap}
 table.rules .sev{white-space:nowrap}
 table.rules .fix{text-align:center; color:var(--ok)}
 .count{font-family:var(--mono); font-size:.75rem; color:var(--muted)}
-.split{display:grid; grid-template-columns:1fr 1fr; gap:1.5rem}
-@media (max-width:880px){.split{grid-template-columns:1fr}}
+.split{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1.5rem}
+@media (max-width:880px){.split{grid-template-columns:minmax(0,1fr)}}
 .card{border:1px solid var(--line); border-radius:4px; background:var(--card); overflow:hidden}
 .card h3{font-family:var(--mono); font-size:.75rem; text-transform:uppercase; letter-spacing:.1em; color:var(--muted); margin:0; padding:.7rem .9rem; border-bottom:1px solid var(--line)}
 pre.code{margin:0; padding:1rem; background:var(--code-bg); color:var(--code-ink); font-family:var(--mono); font-size:.78rem; line-height:1.7; overflow:auto}
 pre.code .c{color:var(--code-dim)}
-.steps{display:grid; grid-template-columns:repeat(3,1fr); gap:1.5rem; counter-reset:step}
-@media (max-width:880px){.steps{grid-template-columns:1fr}}
+.steps{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1.5rem; counter-reset:step}
+@media (max-width:880px){.steps{grid-template-columns:minmax(0,1fr)}}
 .step{border-top:2px solid var(--ink); padding-top:1rem}
 .step::before{counter-increment:step; content:"0" counter(step); font-family:var(--mono); font-size:.72rem; color:var(--accent); display:block; margin-bottom:.5rem}
 .step h3{margin:.2rem 0 .5rem; font-size:1.02rem}
@@ -218,7 +221,7 @@ unclosed
           <ul class="findings" id="findings" aria-live="polite"></ul>
         </div>
       </div>
-      <p class="demo-note" id="demo-note">This demo implements a readable subset: typography, fences, heading order, tables, links, secrets and slop. The real gate parses each document and runs all @@COUNT@@ rules, with line-exact sources from an archived model.</p>
+      <p class="demo-note" id="demo-note">This demo implements a readable subset: typography, fences, heading order, tables, links, secrets and slop. The real gate parses each document and runs all @@COUNT@@ rules, with line-exact positions from a parsed document model.</p>
     </section>
 
     <section id="rules" aria-labelledby="rules-title">
