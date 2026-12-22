@@ -2,7 +2,7 @@
 
 A deterministic gate for human-facing Markdown. It checks typography, structure, links, secrets, accessibility and AI slop, and it stops a document before review when something mechanical is wrong.
 
-Standard-library Python. No network unless asked. Sixty-five rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
+Standard-library Python. No network unless asked. Seventy-one rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
 
 The documentation site is [nyimbi.github.io/doc-qa](https://nyimbi.github.io/doc-qa/).
 
@@ -54,6 +54,8 @@ docs-qa --root . --fix --diff        # preview safe fixes
 docs-qa --root . --rewrite-slop --diff  # preview neutral rewrites of stock phrases
 docs-qa --root . --changed            # only files changed since the merge base
 docs-qa --root . --slop-score         # density for every document
+docs-qa --root . --assets             # C2PA, EXIF and XMP in linked images and PDFs
+printf '%s' "$MSG" | docs-qa --stdin   # commit messages and other text
 docs-qa --root . -j 0                 # one worker per CPU
 ```
 
@@ -109,6 +111,7 @@ docs-qa: 1 errors, 1 warnings, 42 files in 0.31s
 | `META001` | warning |  | tool metadata in front matter |
 | `META002` | warning |  | tool signature in a comment |
 | `XSCRIPT001` | warning |  | mixed-script word |
+| `XSCRIPT002` | warning |  | confusable characters in a link |
 | `SLOP001` | error |  | stock phrase |
 | `SLOP010` | warning |  | context-dependent stock word |
 | `SLOP002` | warning |  | most list items start with a bold label |
@@ -143,6 +146,11 @@ docs-qa: 1 errors, 1 warnings, 42 files in 0.31s
 | `SLOP011` | warning |  | repeated sentence opening |
 | `SLOP012` | warning |  | formulaic section heading |
 | `SLOP013` | warning |  | vague attribution with no citation |
+| `SLOP015` | warning |  | uniform sentence lengths |
+| `SLOP016` | warning |  | hedging density |
+| `SLOP017` | warning |  | nominalisation density |
+| `SLOP018` | warning |  | long sentences |
+| `SLOP019` | warning |  | repeated phrase |
 | `SLOP014` | warning |  | document slop density |
 
 ### Slop policy
@@ -184,9 +192,19 @@ Measured on SlopBench (1,895 AI documents and 87 public-domain human controls at
 
 ### Slop density and structure
 
-Individual phrases are noisy. `SLOP014` adds the document view: high-confidence markers per 1,000 words, with the top markers named. It fires above `slop.max_density`, eight by default, on documents of at least 120 words. `--slop-score` lowers the threshold to zero for a run, so every document with markers reports its density.
+Individual phrases are noisy. `SLOP014` adds the document view: high-confidence markers per 1,000 words, with the top markers named and the worst paragraph located by line. It fires above `slop.max_density`, eight by default, on documents of at least 120 words. `--slop-score` lowers the threshold to zero for a run, so every document with markers reports its density.
 
 Three structural rules sit beside the phrase lists: `SLOP011` for repeated sentence openings, `SLOP012` for formulaic headings such as `Future outlook`, and `SLOP013` for attribution to experts, studies or analysts with no link or finding id on the line. All three are warnings, because structure can be deliberate; the density score is what makes a document's pattern visible in one number.
+
+Five sentence-structure checks extend the profile, all warnings because deliberate prose can be uniform or long:
+
+- `SLOP015` uniform sentence lengths: at least 12 sentences whose coefficient of variation is below 0.25.
+- `SLOP016` hedging density: may, might, could, possibly and kin above 30 per 1,000 words.
+- `SLOP017` nominalisation density: words ending in `tion`, `ment`, `ance`, `ity` and similar above 60 per 1,000 words.
+- `SLOP018` long sentences: mean at least 35 words, or at least a quarter of sentences over 45.
+- `SLOP019` repeated phrase: a four-word sequence in five or more sentences of at least 15 words, ignoring identifiers and digits.
+
+They measure shape, not meaning. A clean profile is not a quality certificate, and a warning is a prompt to look at the prose.
 
 ## Watermarks and hidden text
 
@@ -196,9 +214,11 @@ A text can carry three different kinds of mark, and they need different treatmen
 - Unicode carriers are code points that render as nothing: zero-width characters, bidirectional controls, tag characters, unusual spaces and some variation selectors. `TY006`, `TY010`, `TY011` and `TY012` report them; `--fix` and `--strip-watermarks` remove them. The zero-width joiner and the emoji variation selector are kept inside emoji sequences, where they change what the reader sees.
 - Metadata records provenance beside the text. `META001` reports generator or model keys in front matter, and `META002` reports tool signatures in comments. `--strip-metadata` removes them only on request, because that record can be evidence.
 
-Mixed-script words are reported by `XSCRIPT001` and never rewritten: normalising can break names, quotations and code.
+Mixed-script words are reported by `XSCRIPT001` and never rewritten: normalising can break names, quotations and code. The check uses the Unicode UTS #39 confusables table (1,792 non-ASCII characters that map to ASCII), so it covers lookalikes beyond Greek and Cyrillic and names the Latin skeleton it resembles. `XSCRIPT002` does the same for link text and hosts that imitate a domain.
 
-The research behind these choices, with twelve archived sources, is in [docs/research/ai-slop/REPORT.md](docs/research/ai-slop/REPORT.md).
+`--assets` inspects linked images and PDFs for C2PA provenance markers, EXIF and XMP. It reports and never edits binaries. Statistical watermarks remain out of reach.
+
+The research behind these choices, with twelve archived sources, is in [docs/research/ai-slop/REPORT.md](docs/research/ai-slop/REPORT.md). A survey of open-source watermark removal tools, and what docs-qa adopted from it, is in [docs/research/ai-slop/WATERMARKS.md](docs/research/ai-slop/WATERMARKS.md).
 
 ## Configuration
 
@@ -276,6 +296,10 @@ docs-qa --root . --baseline .docs-qa-baseline.json
 
 A baseline stores a fingerprint per finding: rule, path and message. It never hides a different problem on the same line. Entries that stop matching are reported as `BASE001`, so the baseline shrinks as the documents improve. Refresh it after reviewing what changed; a blind update turns a baseline into a blindfold.
 
+## Agent skill
+
+`skills/docs-qa/SKILL.md` teaches Claude Code, Cursor, Codex and similar agents when to run the gate, how to read a finding, which fixes are safe, and which claims the rules do not support. Point an agent at that file instead of pasting the whole README into its context.
+
 ## Speed and changed files
 
 Files are checked in parallel with `-j` (or `--jobs`): `-j 0` uses one worker per CPU, and runs of 200 files or more do this by default. The engine is deterministic regardless of worker count. On a 5,718-file repository the wall time fell from 93 seconds serial to about 14 seconds with eight workers on the development machine.
@@ -288,6 +312,17 @@ docs-qa --root . --changed --base origin/main
 ```
 
 Without `--base`, the tool takes the merge base with `origin/main`, `origin/master` or `HEAD~1`, in that order. It includes modified and untracked Markdown and skips deleted files. This is the mode a pull request should run.
+
+## Commit messages and standard input
+
+The same rules run on text that is not a file, which is how a commit message, PR body or changelog entry gets checked before it ships:
+
+```bash
+printf '%s' "$MESSAGE" | docs-qa --root . --stdin --errors-only
+git log -1 --pretty=%B | docs-qa --root . --stdin --errors-only
+```
+
+`--stdin` reports only; it cannot edit standard input, so the fix flags are refused. Local link checks are skipped because there is no file to resolve them from.
 
 ## Outputs and CI
 
@@ -335,7 +370,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.4.0
+- uses: nyimbi/doc-qa@v2.6.0
   with:
     root: .
     format: github

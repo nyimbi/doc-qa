@@ -109,4 +109,4 @@ Weakest claim: that a phrase list finds slop rather than a particular register o
 
 ## Search lanes
 
-WebSearch for definitions and detector studies, direct fetch of arXiv PDFs, the Unicode reports, the Nature article and the C2PA specification, plus this repository's own gate and hygiene script. No paid database and no model API were used.
+WebSearch for definitions and detector studies, direct fetch of arXiv PDFs, the Unicode reports, the Nature article and the C2PA specification, plus this repository's own gate and hygiene script. A later GitHub repository search covered open-source watermarking and removal tools; the eight read are in `WATERMARKS.md`, with their claims marked unverified. No paid database and no model API were used.

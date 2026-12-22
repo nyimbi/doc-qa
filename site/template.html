@@ -276,6 +276,8 @@ docs-qa --root . --statistics
 docs-qa --root . --changed --base origin/main
 docs-qa --root . -j 0
 docs-qa --root . --slop-score
+docs-qa --root . --assets
+printf '%s' "$MSG" | docs-qa --stdin
 docs-qa --root . --format sarif -o qa.sarif
 docs-qa --root . --fix --diff
 docs-qa --root . --rewrite-slop --diff
@@ -320,11 +322,11 @@ docs-qa --canary</pre>
         </article>
         <article class="step">
           <h3>Unicode carriers</h3>
-          <p>Tag characters, bidirectional controls, zero-width characters and unusual spaces render as nothing and can carry data. <span class="kbd">TY006</span>, <span class="kbd">TY010</span>, <span class="kbd">TY011</span> and <span class="kbd">TY012</span> report them; <span class="kbd">--fix</span> strips them, keeping emoji joiners where they change what a reader sees.</p>
+          <p>Tag characters, bidirectional controls, zero-width characters and unusual spaces render as nothing and can carry data. <span class="kbd">TY006</span>, <span class="kbd">TY010</span>, <span class="kbd">TY011</span> and <span class="kbd">TY012</span> report them; <span class="kbd">--fix</span> strips them, keeping emoji joiners where they change what a reader sees. Mixed scripts and lookalike link text are reported with the UTS #39 confusables table.</p>
         </article>
         <article class="step">
           <h3>Provenance metadata</h3>
-          <p>Generator keys and tool signatures in front matter or comments are reported by <span class="kbd">META001</span> and <span class="kbd">META002</span>. <span class="kbd">--strip-metadata</span> removes them only when asked, because provenance can be evidence.</p>
+          <p>Generator keys and tool signatures in front matter or comments are reported by <span class="kbd">META001</span> and <span class="kbd">META002</span>. <span class="kbd">--strip-metadata</span> removes them only when asked, because provenance can be evidence. <span class="kbd">--assets</span> inspects linked images and PDFs for C2PA, EXIF and XMP, and never edits binaries.</p>
         </article>
       </div>
       <div class="card" style="margin-top:1.5rem">

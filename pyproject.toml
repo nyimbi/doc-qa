@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "docs-qa"
-version = "2.4.0"
+version = "2.6.0"
 description = "A deterministic gate for human-facing Markdown: structure, links, typography, secrets, accessibility, AI slop and hidden watermarks"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -27,5 +27,5 @@ classifiers = [
 docs-qa = "docs_qa:main"
 
 [tool.setuptools]
-py-modules = ["docs_qa"]
+py-modules = ["docs_qa", "confusables"]
 

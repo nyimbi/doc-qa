@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.6.0
+
+Techniques adopted from the wider field of slop detectors.
+
+Added:
+
+- `--stdin` checks text from standard input, for commit messages, PR bodies and changelogs. Link resolution is skipped and fix flags are refused.
+- `SLOP014` now names the worst paragraph and its line, a deterministic per-paragraph view in place of a probabilistic heat map.
+- `skills/docs-qa/SKILL.md`: an agent skill that explains when to run the gate, how to read findings, which fixes are safe, and the claims the tool refuses.
+
+Not adopted, with reasons:
+
+- Ensemble classifiers, perplexity, GLTR, Binoculars and sentence-level AI tags need models and weights; they are not deterministic and not a Markdown parser.
+- Code AST linting for hollow functions and slopsquatting targets source repositories, not documentation.
+- Browser feed filters and UI slop rules act at consumption or generation time, not on a document.
+- Visible image and video watermark removal is not a text problem.
+
+## 2.5.0
+
+Sentence structure, the Unicode confusables table, and linked-asset provenance.
+
+Added:
+
+- `SLOP015` sentence-length uniformity, `SLOP016` hedging density, `SLOP017` nominalisation density, `SLOP018` long sentences and `SLOP019` repeated phrases.
+- `confusables.py`: 1,792 non-ASCII characters from Unicode UTS #39 that map to ASCII, generated from confusables.txt (Unicode 18.0.0, Unicode License v3).
+- `XSCRIPT001` now covers confusable scripts beyond Greek and Cyrillic and reports the Latin skeleton; `XSCRIPT002` reports confusable link text and hosts.
+- `--assets` detects C2PA, EXIF and XMP metadata in linked images and PDFs. Detection only.
+- Additional format controls in the carrier inventory: combining grapheme joiner, interlinear annotation, shorthand format and musical symbol controls; more space variants.
+- `docs/research/ai-slop/WATERMARKS.md`: a GitHub survey of watermark removal tools, the techniques they use, what docs-qa adopted and what it refuses.
+
+Changed:
+
+- `SLOP019` requires long sentences and repeated identifiers are excluded, which cut false positives from 100 to 10 on this kit's docs.
+
 ## 2.4.0
 
 The best available corpora, fetched and measured.

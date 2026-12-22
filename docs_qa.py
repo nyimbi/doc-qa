@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
@@ -41,11 +42,16 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 try:
+	from confusables import CONFUSABLES
+except ImportError:  # pragma: no cover - single-file use without the data module
+	CONFUSABLES = {}
+
+try:
 	import tomllib
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.4.0"
+VERSION = "2.6.0"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
@@ -172,7 +178,7 @@ class Doc:
 CODE_SPAN = re.compile(r"(`+)(.+?)\1")
 
 
-def visible(line: str) -> str:
+def _visible(line: str) -> str:
 	"""The line with inline code replaced by spaces, so rules do not read examples as prose."""
 	out, pos = [], 0
 	for match in CODE_SPAN.finditer(line):
@@ -183,6 +189,15 @@ def visible(line: str) -> str:
 	return "".join(out)
 
 
+@lru_cache(maxsize=2048)
+def _visible_cached(line: str) -> str:
+	return _visible(line)
+
+
+def visible(line: str) -> str:
+	return _visible_cached(line) if len(line) <= 2000 else _visible(line)
+
+
 def prose_only(line: str) -> str:
 	return re.sub(r"[`*_~]", "", visible(line))
 
@@ -190,9 +205,18 @@ def prose_only(line: str) -> str:
 QUOTED = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d")
 
 
-def slop_view(line: str) -> str:
+def _slop_view(line: str) -> str:
 	"""Prose with code and quoted material removed: a document may discuss a slop phrase."""
 	return QUOTED.sub(" ", prose_only(line)).lower()
+
+
+@lru_cache(maxsize=2048)
+def _slop_view_cached(line: str) -> str:
+	return _slop_view(line)
+
+
+def slop_view(line: str) -> str:
+	return _slop_view_cached(line) if len(line) <= 2000 else _slop_view(line)
 
 
 def slug(text: str) -> str:
@@ -253,9 +277,19 @@ INVISIBLE = {
 	0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
 	0x2060, 0x2061, 0x2062, 0x2063, 0x2064,
 	0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF,
+	0x034F, 0xFFF9, 0xFFFA, 0xFFFB,
+	0x1BCA0, 0x1BCA1, 0x1BCA2, 0x1BCA3,
+	0x1D173, 0x1D174, 0x1D175, 0x1D176, 0x1D177,
+	0x1D178, 0x1D179, 0x1D17A,
 }
-UNUSUAL_SPACE = {0x00A0: "no-break space", 0x2007: "figure space", 0x2009: "thin space",
-				 0x202F: "narrow no-break space", 0x3000: "ideographic space"}
+UNUSUAL_SPACE = {
+	0x00A0: "no-break space", 0x2000: "en quad", 0x2001: "em quad",
+	0x2002: "en space", 0x2003: "em space", 0x2004: "three-per-em space",
+	0x2005: "four-per-em space", 0x2006: "six-per-em space", 0x2007: "figure space",
+	0x2008: "punctuation space", 0x2009: "thin space", 0x200A: "hair space",
+	0x202F: "narrow no-break space", 0x205F: "medium mathematical space",
+	0x3000: "ideographic space",
+}
 
 
 TAG_RANGE = range(0xE0000, 0xE0080)
@@ -843,19 +877,64 @@ def r_meta002(doc: Doc, ctx) -> list[Finding]:
 	return out
 
 
+def _is_latin(char: str) -> bool:
+	name = unicodedata.name(char, "")
+	return "LATIN" in name and not name.startswith(("FULLWIDTH", "MATHEMATICAL"))
+
+
+def _suspicious(char: str) -> bool:
+	if char not in CONFUSABLES:
+		return False
+	if ord(char) <= 0x7F:
+		return False
+	name = unicodedata.name(char, "")
+	if name.startswith(("FULLWIDTH", "MATHEMATICAL")):
+		return True
+	return bool(name) and "LATIN" not in name
+
+
+def _skeleton(token: str) -> str:
+	return "".join(CONFUSABLES.get(char, char) for char in token)
+
+
 @rule("XSCRIPT001", "warning", "mixed-script word",
 		"# T\n\nA p\u0430ypal name.\n")
 def r_xscript001(doc: Doc, ctx) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
-		if not doc.prose(i):
+		if not doc.prose(i) or line.isascii():
 			continue
-		for token in re.findall(r"\b[A-Za-z\u0370-\u03FF\u0400-\u04FF]{3,}\b", visible(line)):
-			has_latin = any("a" <= ch.lower() <= "z" for ch in token)
-			has_other = any(0x0370 <= ord(ch) <= 0x04FF for ch in token)
-			if has_latin and has_other:
-				out.append(emit(doc, "XSCRIPT001", i + 1, f"mixed-script word '{token}'"))
-				break
+		for token in re.findall(r"\b[^\W\d_]{3,}\b", visible(line)):
+			if not any(ord(char) < 128 and char.isalpha() for char in token):
+				continue
+			if not any(_suspicious(char) for char in token):
+				continue
+			skel = _skeleton(token)
+			detail = f"; it resembles '{skel}'" if skel != token else ""
+			out.append(emit(doc, "XSCRIPT001", i + 1, f"mixed-script word '{token}'{detail}"))
+			break
+	return out
+
+
+@rule("XSCRIPT002", "warning", "confusable characters in a link",
+		"# T\n\n[ex\u0430mple.com](https://example.com)\n")
+def r_xscript002(doc: Doc, ctx) -> list[Finding]:
+	out = []
+	for link in doc.links:
+		if link.kind == "image":
+			continue
+		text = link.text.strip()
+		for value in (text, urlsplit(link.target).hostname or ""):
+			if not value:
+				continue
+			if not any(_suspicious(char) for char in value):
+				continue
+			skel = _skeleton(value)
+			if skel == value:
+				continue
+			out.append(emit(doc, "XSCRIPT002", link.line,
+				f"confusable characters in '{value}'; it resembles '{skel}'", link.col))
+			break
 	return out
 
 
@@ -1168,16 +1247,37 @@ VAGUE = re.compile(r"\b(experts|studies|research|analysts|observers|critics|scie
 
 
 def _sentences(doc: Doc) -> list[tuple[int, str]]:
+	if "sentences" in doc.features:
+		return doc.features["sentences"]
 	out = []
 	for i, line in enumerate(doc.lines):
 		if not doc.prose(i):
+			continue
+		if line.lstrip().startswith(("|", "#")):
 			continue
 		text = re.sub(r"!?\[[^\]]*\]\([^)]*\)", " ", visible(line))
 		text = re.sub(r"[*_`#>]", "", text)
 		for sentence in re.split(r"(?<=[.!?])\s+", text):
 			if len(sentence.split()) >= 4:
 				out.append((i + 1, sentence.strip()))
+	doc.features["sentences"] = out
 	return out
+
+
+def _prose_stats(doc: Doc) -> dict:
+	if "prose_stats" in doc.features:
+		return doc.features["prose_stats"]
+	words = hedges = nominal = 0
+	for i, line in enumerate(doc.lines):
+		if not doc.prose(i):
+			continue
+		words += len(re.sub(r"[*_`#>|]", " ", line).split())
+		view = slop_view(line)
+		hedges += len(HEDGES.findall(view))
+		nominal += len(NOMINAL.findall(view))
+	data = {"words": words, "hedges": hedges, "nominal": nominal}
+	doc.features["prose_stats"] = data
+	return data
 
 
 def _slop_weight(doc: Doc, extra: list[str]) -> tuple[float, list[str], int]:
@@ -1254,6 +1354,115 @@ def r_slop013(doc: Doc, ctx) -> list[Finding]:
 		for i, row in enumerate(markers) if row["vague"]]
 
 
+HEDGES = re.compile(r"\b(may|might|could|possibly|perhaps|arguably|seemingly|apparently|"
+	r"generally|typically|often|sometimes|relatively|somewhat|likely|probably|potentially)\b", re.I)
+NOMINAL = re.compile(r"\b\w{5,}(?:tion|sion|ment|ance|ence|ity|ness)\b", re.I)
+STOPWORDS = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "is", "are",
+	"was", "were", "be", "been", "it", "this", "that", "as", "at", "by", "from", "we", "you"}
+
+
+@rule("SLOP015", "warning", "uniform sentence lengths",
+	"# T\n\n" + "The system is fast. " * 12 + "\n")
+def r_slop015(doc: Doc, ctx) -> list[Finding]:
+	sentences = _sentences(doc)
+	if len(sentences) < 12:
+		return []
+	lengths = [len(sentence.split()) for _, sentence in sentences]
+	mean = sum(lengths) / len(lengths)
+	variance = sum((value - mean) ** 2 for value in lengths) / len(lengths)
+	cv = (variance ** 0.5) / mean if mean else 0
+	if cv >= 0.25:
+		return []
+	return [emit(doc, "SLOP015", sentences[0][0],
+		f"sentence lengths are uniform (mean {mean:.1f} words, CV {cv:.2f} over {len(lengths)} sentences)")]
+
+
+@rule("SLOP016", "warning", "hedging density",
+	"# T\n\n" + ("word " * 150) + "It may be, it might be, it could possibly be, it is perhaps arguably likely probably potentially generally typically somewhat.\n")
+def r_slop016(doc: Doc, ctx) -> list[Finding]:
+	stats = _prose_stats(doc)
+	words, hedges = stats["words"], stats["hedges"]
+	if words < 150:
+		return []
+	density = hedges * 1000.0 / words
+	if density < 30:
+		return []
+	return [emit(doc, "SLOP016", 1, f"hedging density {density:.1f} per 1000 words")]
+
+
+@rule("SLOP017", "warning", "nominalisation density",
+	"# T\n\n" + ("word " * 150) + "Implementation documentation management organisation development assessment requirement performance improvement agreement maintenance.\n")
+def r_slop017(doc: Doc, ctx) -> list[Finding]:
+	stats = _prose_stats(doc)
+	words, count = stats["words"], stats["nominal"]
+	if words < 150:
+		return []
+	density = count * 1000.0 / words
+	if density < 60:
+		return []
+	return [emit(doc, "SLOP017", 1, f"nominalisation density {density:.1f} per 1000 words")]
+
+
+@rule("SLOP018", "warning", "long sentences",
+	"# T\n\n" + ("This sentence keeps adding another clause and another qualifier until the reader has lost the thread of what it was meant to say in the first place, and then it adds one more clause for good measure so that the point is buried under qualification and repetition. " * 8) + "\n")
+def r_slop018(doc: Doc, ctx) -> list[Finding]:
+	sentences = _sentences(doc)
+	if len(sentences) < 8:
+		return []
+	lengths = [len(sentence.split()) for _, sentence in sentences]
+	mean = sum(lengths) / len(lengths)
+	long_share = sum(1 for value in lengths if value > 45) / len(lengths)
+	if mean < 35 and long_share < 0.25:
+		return []
+	return [emit(doc, "SLOP018", sentences[0][0],
+		f"long sentences (mean {mean:.1f} words, {long_share:.0%} over 45 words)")]
+
+
+@rule("SLOP019", "warning", "repeated phrase",
+	"# T\n\n" + ("The system will handle every request that arrives at the gateway and it will record the result for the operator. " * 5) + "\n")
+def r_slop019(doc: Doc, ctx) -> list[Finding]:
+	seen: dict[tuple[str, ...], list[int]] = {}
+	for line, sentence in _sentences(doc):
+		if len(sentence.split()) < 15:
+			continue
+		words = re.findall(r"[a-z0-9']+", sentence.lower())
+		for index in range(len(words) - 3):
+			gram = tuple(words[index:index + 4])
+			if all(word in STOPWORDS for word in gram):
+				continue
+			if any(re.search(r"[0-9_/]", word) for word in gram):
+				continue
+			seen.setdefault(gram, []).append(line)
+	for gram, lines in seen.items():
+		if len(lines) >= 5:
+			return [emit(doc, "SLOP019", lines[0],
+				f"phrase '{' '.join(gram)}' repeated {len(lines)} times")]
+	return []
+
+
+def _worst_paragraph(doc: Doc, extra: list[str]) -> tuple[int, float] | None:
+	markers = _markers(doc, extra)
+	best = None
+	words = weight = 0
+	start = 0
+	for i, line in enumerate(doc.lines + [""]):
+		prose = i < len(doc.lines) and doc.prose(i)
+		if prose and line.strip():
+			if not words:
+				start = i + 1
+			words += len(line.split())
+			row = markers[i]
+			weight += 2 * len(row["strong"]) + 2 * len(row["filler"]) + 2 * len(row["chatbot"])
+			weight += 1 if row["vague"] else 0
+			continue
+		if words >= 40:
+			density = weight * 1000.0 / words
+			if best is None or density > best[1]:
+				best = (start, density)
+		words = weight = 0
+	return best
+
+
 @rule("SLOP014", "warning", "document slop density",
 	"# T\n\n" + ("word " * 120) + "This is a testament. It is important to note that experts say it works. In order to begin, a myriad of things.\n")
 def r_slop014(doc: Doc, ctx) -> list[Finding]:
@@ -1261,8 +1470,10 @@ def r_slop014(doc: Doc, ctx) -> list[Finding]:
 	if words < 120 or density <= ctx.cfg.slop_max_density:
 		return []
 	top = ", ".join(sorted(set(markers))[:5])
+	worst = _worst_paragraph(doc, ctx.slop_extra)
+	suffix = f"; worst paragraph at line {worst[0]} ({worst[1]:.1f})" if worst else ""
 	return [emit(doc, "SLOP014", 1,
-		f"slop density {density:.1f} per 1000 words ({len(markers)} markers: {top})")]
+		f"slop density {density:.1f} per 1000 words ({len(markers)} markers: {top}){suffix}")]
 
 
 # --------------------------------------------------------------------------- config
@@ -1672,9 +1883,53 @@ def changed_files(root: Path, base: str | None) -> tuple[list[Path] | None, str]
 	return sorted(files), base
 
 
+ASSET_SUFFIX = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".heic", ".pdf"}
+
+
+def asset_findings(root: Path, docs: list[Doc]) -> tuple[list[Finding], int]:
+	"""Report provenance metadata carried by linked local assets. Detection only."""
+	out: list[Finding] = []
+	seen: set[Path] = set()
+	for doc in docs:
+		for link in doc.links:
+			target = link.target.split("#", 1)[0].split("?", 1)[0]
+			if not target or target.startswith(("http://", "https://", "mailto:")):
+				continue
+			path = (root / target.lstrip("/")) if target.startswith("/") else (doc.path.parent / target)
+			try:
+				path = path.resolve()
+				path.relative_to(root.resolve())
+			except (OSError, ValueError):
+				continue
+			if path.suffix.lower() not in ASSET_SUFFIX or path in seen or not path.is_file():
+				continue
+			seen.add(path)
+			try:
+				if path.stat().st_size > 20 * 1024 * 1024:
+					continue
+				raw = path.read_bytes()
+			except OSError:
+				continue
+			lower = raw.lower()
+			kinds = []
+			if b"c2pa" in lower or b"cabx" in lower:
+				kinds.append("C2PA provenance")
+			if b"exif\x00\x00" in raw or b"eXIf" in raw:
+				kinds.append("EXIF")
+			if b"xmpmeta" in lower or b"ns.adobe.com/xap/1.0" in lower:
+				kinds.append("XMP")
+			if kinds:
+				severity = "warning"
+				out.append(Finding(severity, "ASSET001", doc.path, link.line,
+					f"linked asset carries {' and '.join(kinds)}: {target}", link.col))
+	return out, len(seen)
+
+
 def run(root: Path, files: list[Path], cfg: Config, links: bool, refresh: bool,
-		timeout: float, rate: float, max_links: int, jobs: int = 1) -> tuple[list[Finding], dict]:
-	stats = {"files": len(files), "links_checked": 0, "links_skipped": 0, "jobs": jobs}
+		timeout: float, rate: float, max_links: int, jobs: int = 1,
+		assets: bool = False) -> tuple[list[Finding], dict]:
+	stats = {"files": len(files), "links_checked": 0, "links_skipped": 0, "jobs": jobs,
+		"assets_scanned": 0}
 	if jobs > 1 and not links and len(files) > 1:
 		rows: list[dict] = []
 		try:
@@ -1716,6 +1971,10 @@ def run(root: Path, files: list[Path], cfg: Config, links: bool, refresh: bool,
 		ctx.docs[doc.path.resolve()] = doc
 	for doc in docs:
 		findings.extend(check_doc(doc, ctx))
+	if assets:
+		extra, scanned = asset_findings(root, docs)
+		findings.extend(extra)
+		stats["assets_scanned"] = scanned
 	return findings, stats
 
 
@@ -2131,6 +2390,7 @@ def explain(rule_id: str) -> int:
 def main(argv: list[str] | None = None) -> int:
 	parser = argparse.ArgumentParser(prog="docs-qa", description="QA Markdown documents before human review.")
 	parser.add_argument("paths", nargs="*", help="files or directories; defaults to the root")
+	parser.add_argument("--stdin", action="store_true", help="check text from standard input, for commit messages and PR bodies")
 	parser.add_argument("--root", type=Path, default=Path("."), help="repository root for excludes and links")
 	parser.add_argument("--config", type=Path, help="config file (else pyproject.toml or .docs-qa.toml)")
 	parser.add_argument("--exclude", action="append", default=[], help="extra glob to exclude")
@@ -2154,6 +2414,7 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--slop-score", action="store_true", help="report slop density for every document")
 	parser.add_argument("--diff", action="store_true", help="with --fix, print the diff and do not write")
 	parser.add_argument("--links", action="store_true", help="check external links (network; off by default)")
+	parser.add_argument("--assets", action="store_true", help="inspect linked images and PDFs for C2PA, EXIF and XMP metadata")
 	parser.add_argument("--refresh", action="store_true", help="ignore the link cache")
 	parser.add_argument("--timeout", type=float, default=10.0, help="per-request timeout in seconds")
 	parser.add_argument("--rate", type=float, default=0.5, help="seconds between requests to one host")
@@ -2185,7 +2446,24 @@ def main(argv: list[str] | None = None) -> int:
 	cfg.check_ignores = args.check_ignores
 	if args.slop_score:
 		cfg.slop_max_density = 0.0
-	if args.changed:
+	if args.stdin:
+		if args.paths or args.changed:
+			print("docs-qa: --stdin cannot be combined with paths or --changed", file=sys.stderr)
+			return 2
+		if args.fix or args.strip_watermarks or args.strip_metadata or args.rewrite_slop:
+			print("docs-qa: --stdin reports findings; it does not edit standard input", file=sys.stderr)
+			return 2
+		text = sys.stdin.read()
+		doc = parse_document(Path("<stdin>"), root, text)
+		ctx = Context(root, cfg, cfg.slop_extra, {})
+		ctx.docs[doc.path] = doc
+		findings = [f for f in check_doc(doc, ctx)
+			if f.rule not in {"LINK001", "LINK002", "LINK003", "LINK007"}]
+		findings.extend(Finding("warning", "CFG001", config_path or root, 1, message) for message in cfg.warnings)
+		stats = {"files": 1, "links_checked": 0, "links_skipped": 0, "jobs": 1, "assets_scanned": 0}
+		files = []
+		started = time.time()
+	elif args.changed:
 		changed, base = changed_files(root, args.base)
 		if changed is None:
 			print(f"docs-qa: {base}", file=sys.stderr)
@@ -2196,34 +2474,35 @@ def main(argv: list[str] | None = None) -> int:
 	else:
 		paths = [Path(p) for p in args.paths] or [root]
 		files = collect_files(root, paths, cfg.excludes)
-	jobs = args.jobs if args.jobs > 0 else ((os.cpu_count() or 1) if len(files) >= 200 else 1)
+	if not args.stdin:
+		jobs = args.jobs if args.jobs > 0 else ((os.cpu_count() or 1) if len(files) >= 200 else 1)
 
-	started = time.time()
-	if args.fix or args.strip_watermarks or args.strip_metadata or args.rewrite_slop:
-		changed = 0
-		for path in files:
-			try:
-				text = path.read_text(encoding="utf-8")
-			except (OSError, UnicodeDecodeError):
-				continue
-			doc = parse_document(path, root, text)
-			prose_fix = bool(args.fix or args.rewrite_slop)
-			carriers = bool(args.fix or args.strip_watermarks)
-			new_text, changes = fix_text(doc, prose=prose_fix, carriers=carriers,
-				metadata=args.strip_metadata, rewrite_slop=args.rewrite_slop)
-			if changes and new_text != text:
-				changed += 1
-				if args.diff:
-					sys.stdout.writelines(unified_diff(
-						text.splitlines(keepends=True), new_text.splitlines(keepends=True),
-						fromfile=str(path), tofile=f"{path} (fixed)"))
-				else:
-					path.write_text(new_text, encoding="utf-8")
-		if changed and not args.quiet:
-			print(f"docs-qa: fixed {changed} file(s)")
+		started = time.time()
+		if args.fix or args.strip_watermarks or args.strip_metadata or args.rewrite_slop:
+			changed = 0
+			for path in files:
+				try:
+					text = path.read_text(encoding="utf-8")
+				except (OSError, UnicodeDecodeError):
+					continue
+				doc = parse_document(path, root, text)
+				prose_fix = bool(args.fix or args.rewrite_slop)
+				carriers = bool(args.fix or args.strip_watermarks)
+				new_text, changes = fix_text(doc, prose=prose_fix, carriers=carriers,
+					metadata=args.strip_metadata, rewrite_slop=args.rewrite_slop)
+				if changes and new_text != text:
+					changed += 1
+					if args.diff:
+						sys.stdout.writelines(unified_diff(
+							text.splitlines(keepends=True), new_text.splitlines(keepends=True),
+							fromfile=str(path), tofile=f"{path} (fixed)"))
+					else:
+						path.write_text(new_text, encoding="utf-8")
+			if changed and not args.quiet:
+				print(f"docs-qa: fixed {changed} file(s)")
 
-	findings, stats = run(root, files, cfg, args.links, args.refresh, args.timeout, args.rate,
-		args.max_links, jobs)
+		findings, stats = run(root, files, cfg, args.links, args.refresh, args.timeout, args.rate,
+			args.max_links, jobs, assets=args.assets)
 	findings.extend(Finding("warning", "CFG001", config_path or root, 1, message) for message in cfg.warnings)
 	suppressed = 0
 	baseline_path = args.baseline or (Path(cfg.baseline) if cfg.baseline else None)
@@ -2263,6 +2542,8 @@ def main(argv: list[str] | None = None) -> int:
 				   f"{stats.get('files', 0)} files in {elapsed:.2f}s")
 		if stats.get("links_checked"):
 			summary += f", {stats['links_checked']} links checked"
+		if stats.get("assets_scanned"):
+			summary += f", {stats['assets_scanned']} assets inspected"
 		if stats.get("fallback"):
 			summary += f", parallel fallback ({stats['fallback']})"
 		print(summary, file=sys.stderr if args.format != "text" or args.json else sys.stdout)

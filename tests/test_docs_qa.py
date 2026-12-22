@@ -318,6 +318,32 @@ class CarrierTest(unittest.TestCase):
 			self.assertIn("In order to start", text)
 
 
+class ConfusableTest(unittest.TestCase):
+	def test_uts39_mapping_is_loaded(self):
+		self.assertEqual(dq.CONFUSABLES.get("\u0430"), "a")
+		self.assertEqual(dq.CONFUSABLES.get("\u0391"), "A")
+
+	def test_mixed_script_word_reports_the_latin_skeleton(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nA p\u0430ypal name.\n")
+			findings = [f for f in check(root, "a.md") if f.rule == "XSCRIPT001"]
+			self.assertTrue(findings)
+			self.assertIn("paypal", findings[0].message)
+
+	def test_accented_latin_is_not_a_confusable(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nA caf\u00e9 in Z\u00fcrich.\n")
+			self.assertFalse(any(f.rule.startswith("XSCRIPT") for f in check(root, "a.md")))
+
+	def test_link_text_with_a_homograph_is_reported(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\n[ex\u0430mple.com](https://example.org)\n")
+			self.assertIn("XSCRIPT002", {f.rule for f in check(root, "a.md")})
+
+
 class LinkGuardTest(unittest.TestCase):
 	def test_private_targets_are_refused(self):
 		for url in ("http://127.0.0.1/x", "http://10.0.0.5/", "http://169.254.169.254/", "http://localhost/"):
@@ -373,6 +399,54 @@ class CalibrateTest(unittest.TestCase):
 				capture_output=True, text=True)
 			self.assertEqual(result.returncode, 0, result.stderr)
 			self.assertIn("SLOP014 density", result.stdout)
+
+
+class AssetTest(unittest.TestCase):
+	def run_cli(self, root, *args):
+		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root), *args],
+			capture_output=True, text=True)
+
+	def test_asset_metadata_requires_the_flag(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			(root / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\neXIf\x00\x00caBXpayload")
+			write(root, "a.md", "# T\n\n![shot](shot.png)\n")
+			plain = json.loads(self.run_cli(root, "--format", "json").stdout)
+			self.assertFalse(any(f["rule"].startswith("ASSET") for f in plain["findings"]))
+			scanned = json.loads(self.run_cli(root, "--assets", "--format", "json").stdout)
+			rules = {f["rule"] for f in scanned["findings"]}
+			self.assertIn("ASSET001", rules)
+			message = [f["message"] for f in scanned["findings"] if f["rule"] == "ASSET001"][0]
+			self.assertIn("C2PA", message)
+			self.assertIn("EXIF", message)
+
+
+class StdinTest(unittest.TestCase):
+	def run_stdin(self, text, *args):
+		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", ".", "--stdin", *args],
+			input=text, capture_output=True, text=True)
+
+	def test_stdin_reports_slop_without_file_links(self):
+		result = self.run_stdin("# T\n\nThis is a testament. In order to start, experts say it works. [x](missing.md)\n",
+			"--format", "json")
+		payload = json.loads(result.stdout)
+		rules = {f["rule"] for f in payload["findings"]}
+		self.assertIn("SLOP001", rules)
+		self.assertNotIn("LINK001", rules)
+
+	def test_stdin_refuses_to_edit(self):
+		result = self.run_stdin("# T\n\nText.\n", "--fix")
+		self.assertEqual(result.returncode, 2)
+
+	def test_density_names_the_worst_paragraph(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			body = ("# T\n\n" + ("word " * 80) + "\n\n" + ("word " * 80)
+				+ " This is a testament. In order to begin, experts say it works.\n")
+			write(root, "a.md", body)
+			findings = [f for f in check(root, "a.md") if f.rule == "SLOP014"]
+			self.assertTrue(findings)
+			self.assertIn("worst paragraph at line", findings[0].message)
 
 
 class IntegrationTest(unittest.TestCase):
