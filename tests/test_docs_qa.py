@@ -322,7 +322,7 @@ class SlopTest(unittest.TestCase):
 	def test_slop_score_reports_every_marker(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			root = Path(tmp)
-			write(root, "a.md", "# T\n\n" + ("word " * 130) + "A seamless result.\n")
+			write(root, "a.md", "# T\n\n" + ("word " * 700) + "A testament to the team.\n")
 			self.assertFalse(any(f.rule == "SLOP014" for f in check(root, "a.md")))
 			result = subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root),
 				"--slop-score", "--format", "json"], capture_output=True, text=True)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.1
+
+Fixes from the first parallel release.
+
+- Parallel workers are the default above 200 files, with `-j 1` for serial and `-j 0` for every CPU.
+- A worker that dies falls back to a serial pass instead of failing the run.
+- Removed the line-level caches that let a few large files exhaust worker memory.
+- Slop density counts high-confidence markers only; context-dependent stock words still warn individually but no longer raise the density score.
+- The compatibility launcher guards its entry point so spawned workers do not re-run the CLI.
+
 ## 2.2.0
 
 Speed, pull-request workflow, CI formats, and a document-level slop score.

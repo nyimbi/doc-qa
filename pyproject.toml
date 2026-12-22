@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "docs-qa"
-version = "2.2.0"
+version = "2.2.1"
 description = "A deterministic gate for human-facing Markdown: structure, links, typography, secrets, accessibility, AI slop and hidden watermarks"
 readme = "README.md"
 license = { file = "LICENSE" }

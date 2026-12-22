@@ -158,7 +158,7 @@ The rule of thumb: a phrase a reader could delete without losing information is 
 
 ### Slop density and structure
 
-Individual phrases are noisy. `SLOP014` adds the document view: weighted markers per 1,000 words, with the top markers named. It fires above `slop.max_density`, eight by default, on documents of at least 120 words. `--slop-score` lowers the threshold to zero for a run, so every document with markers reports its density.
+Individual phrases are noisy. `SLOP014` adds the document view: high-confidence markers per 1,000 words, with the top markers named. It fires above `slop.max_density`, eight by default, on documents of at least 120 words. `--slop-score` lowers the threshold to zero for a run, so every document with markers reports its density.
 
 Three structural rules sit beside the phrase lists: `SLOP011` for repeated sentence openings, `SLOP012` for formulaic headings such as `Future outlook`, and `SLOP013` for attribution to experts, studies or analysts with no link or finding id on the line. All three are warnings, because structure can be deliberate; the density score is what makes a document's pattern visible in one number.
 
@@ -208,7 +208,7 @@ Keys:
 | `rules.ID.severity` | `error`, `warning` or `note` |
 | `rules.ID.enabled` | `false` removes the rule |
 | `slop.extra` | Extra stock phrases for `SLOP001` |
-| `slop.max_density` | Slop markers per 1,000 words that trigger `SLOP014` (default 8) |
+| `slop.max_density` | High-confidence slop markers per 1,000 words that trigger `SLOP014` (default 8) |
 | `baseline` | Default baseline file |
 | `links.ttl` | Seconds a cached external result stays valid |
 | `links.allow_hosts` | Hosts exempt from the private-address guard |
@@ -309,7 +309,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.2.0
+- uses: nyimbi/doc-qa@v2.2.1
   with:
     root: .
     format: github

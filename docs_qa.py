@@ -45,7 +45,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
@@ -1183,9 +1183,9 @@ def _slop_weight(doc: Doc, extra: list[str]) -> tuple[float, list[str], int]:
 		return 0.0, [], 0
 	weight, markers = 0, []
 	for row in _markers(doc, extra):
-		weight += 2 * len(row["strong"]) + len(row["ambiguous"]) + 2 * len(row["filler"])
+		weight += 2 * len(row["strong"]) + 2 * len(row["filler"])
 		weight += 2 * len(row["chatbot"]) + (1 if row["vague"] else 0)
-		markers += row["strong"] + row["ambiguous"] + row["filler"] + row["chatbot"]
+		markers += row["strong"] + row["filler"] + row["chatbot"]
 		if row["vague"]:
 			markers.append("vague attribution")
 	for heading in doc.headings:
