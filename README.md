@@ -4,6 +4,8 @@ A deterministic gate for human-facing Markdown. It checks typography, structure,
 
 Standard-library Python. No network unless asked. Fifty-five rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
 
+The documentation site is [nyimbi.github.io/doc-qa](https://nyimbi.github.io/doc-qa/).
+
 ## Why this exists
 
 A document can be well argued and still unusable: a dead link, an anchor that points nowhere, a table whose columns do not line up, a pasted key, a house style broken by an em dash, or a paragraph that opens with `in today's rapidly evolving landscape`. Each is cheap to catch and expensive to find in review. The gate clears the mechanical class so a human reviewer can spend attention on whether the document is true.

@@ -25,3 +25,5 @@ jobs:
         run: python docs_qa.py --canary
       - name: Gate this repository
         run: python docs_qa.py --root . --strict
+      - name: Site is current
+        run: python site/build.py --check

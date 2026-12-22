@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs-qa: a deterministic gate for Markdown</title>
+<meta name="description" content="docs-qa checks human-facing Markdown for broken structure, dead links, secrets, accessibility, typography and AI slop. Standard library Python, SARIF output, 55 self-verifying rules.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314161a'/%3E%3Cpath d='M8 22l5-12 5 8 6-13' stroke='%23e2543c' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --paper:#f6f3ec; --ink:#16181c; --muted:#5c5f66; --line:#d8d2c4; --line-strong:#b9b1a0;
+  --card:#fffdf7; --accent:#c8452c; --accent-ink:#fff; --ok:#1c6b58; --warn:#8a5a12;
+  --code-bg:#14161a; --code-ink:#e9e4d8; --code-dim:#9a948a;
+  --shadow:0 1px 0 rgba(22,24,28,.06), 0 12px 32px -18px rgba(22,24,28,.35);
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --paper:#121417; --ink:#ece7db; --muted:#a7a49c; --line:#2a2e34; --line-strong:#3d434b;
+    --card:#181b20; --accent:#e2543c; --accent-ink:#121417; --ok:#63c2a8; --warn:#e0b269;
+    --code-bg:#0b0d10; --code-ink:#e9e4d8; --code-dim:#8b867d;
+    --shadow:0 1px 0 rgba(0,0,0,.5), 0 18px 40px -24px rgba(0,0,0,.8);
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto} *{animation:none!important;transition:none!important}}
+body{
+  margin:0; background:var(--paper); color:var(--ink);
+  font-family:var(--sans); font-size:17px; line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:inherit; text-underline-offset:.2em; text-decoration-thickness:1px}
+a:hover{color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent); outline-offset:3px; border-radius:2px}
+.skip{position:absolute; left:-9999px; top:0; background:var(--accent); color:var(--accent-ink); padding:.6rem 1rem; z-index:20}
+.skip:focus{left:1rem; top:1rem}
+.wrap{max-width:1120px; margin:0 auto; padding:0 clamp(1rem,4vw,2.5rem)}
+header.site{border-bottom:1px solid var(--line); position:sticky; top:0; background:color-mix(in srgb, var(--paper) 92%, transparent); backdrop-filter:blur(8px); z-index:10}
+.site .wrap{display:flex; align-items:center; gap:1.5rem; min-height:64px}
+.wordmark{display:flex; align-items:center; gap:.6rem; font-family:var(--mono); font-weight:700; letter-spacing:-.02em; text-decoration:none; font-size:1rem}
+.wordmark svg{width:22px; height:22px}
+.site nav{margin-left:auto; display:flex; gap:1.1rem; font-family:var(--mono); font-size:.82rem; text-transform:lowercase}
+.site nav a{text-decoration:none; color:var(--muted)}
+.site nav a:hover{color:var(--ink)}
+.hero{padding:clamp(3rem,8vw,6.5rem) 0 clamp(2.5rem,5vw,4rem); display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr); gap:clamp(2rem,5vw,4rem); align-items:center}
+@media (max-width:880px){.hero{grid-template-columns:1fr}}
+.eyebrow{font-family:var(--mono); font-size:.78rem; letter-spacing:.14em; text-transform:uppercase; color:var(--accent); margin:0 0 1rem}
+h1{font-family:var(--serif); font-weight:600; font-size:clamp(2.6rem,6vw,4.4rem); line-height:1.03; letter-spacing:-.03em; margin:0 0 1.2rem; max-width:16ch}
+.lede{font-size:clamp(1.05rem,1.6vw,1.25rem); color:var(--muted); max-width:52ch; margin:0 0 1.8rem}
+.lede strong{color:var(--ink); font-weight:600}
+.actions{display:flex; flex-wrap:wrap; gap:.8rem; align-items:center}
+.btn{display:inline-flex; align-items:center; gap:.5rem; font-family:var(--mono); font-size:.85rem; text-decoration:none; padding:.75rem 1rem; border:1px solid var(--ink); background:var(--ink); color:var(--paper); border-radius:3px; cursor:pointer}
+.btn:hover{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
+.btn.ghost{background:transparent; color:var(--ink)}
+.btn.ghost:hover{color:var(--accent-ink)}
+.install{display:flex; align-items:center; gap:.5rem; margin-top:1.4rem; font-family:var(--mono); font-size:.85rem; border:1px solid var(--line); background:var(--card); padding:.55rem .65rem .55rem .9rem; border-radius:3px; max-width:100%; overflow:auto}
+.install code{background:none; padding:0; color:var(--ink); white-space:nowrap}
+.copy{margin-left:auto; border:1px solid var(--line); background:transparent; color:var(--muted); font-family:var(--mono); font-size:.72rem; padding:.25rem .5rem; border-radius:2px; cursor:pointer}
+.copy:hover{color:var(--ink); border-color:var(--line-strong)}
+.terminal{background:var(--code-bg); color:var(--code-ink); border-radius:6px; box-shadow:var(--shadow); overflow:hidden; border:1px solid #000}
+.term-bar{display:flex; align-items:center; gap:.4rem; padding:.6rem .8rem; border-bottom:1px solid #2a2d33; font-family:var(--mono); font-size:.7rem; color:var(--code-dim)}
+.dot{width:8px; height:8px; border-radius:50%; background:#3a3f47; display:inline-block}
+.terminal pre{margin:0; padding:1rem 1.1rem 1.2rem; font-family:var(--mono); font-size:.78rem; line-height:1.75; overflow:auto}
+.terminal .cmd{color:#f0eadc}
+.terminal .dim{color:var(--code-dim)}
+.terminal .err{color:#ff8f7a}
+.terminal .warn{color:#e9c46a}
+.terminal .ok{color:#7fd1b9}
+.proof{border-block:1px solid var(--line); display:grid; grid-template-columns:repeat(4,1fr)}
+@media (max-width:700px){.proof{grid-template-columns:repeat(2,1fr)}}
+.proof div{padding:1.1rem clamp(1rem,3vw,1.6rem); border-right:1px solid var(--line)}
+.proof div:last-child{border-right:0}
+.proof b{display:block; font-family:var(--mono); font-size:1.35rem; letter-spacing:-.02em}
+.proof span{font-size:.78rem; color:var(--muted); font-family:var(--mono); text-transform:lowercase}
+section{padding:clamp(3rem,7vw,5rem) 0}
+.sec-head{display:flex; align-items:baseline; gap:1rem; border-bottom:1px solid var(--line-strong); padding-bottom:.7rem; margin-bottom:2rem}
+.sec-head .num{font-family:var(--mono); font-size:.75rem; color:var(--accent)}
+.sec-head h2{font-family:var(--serif); font-size:clamp(1.7rem,3vw,2.4rem); font-weight:600; letter-spacing:-.02em; margin:0}
+.sec-head p{margin:0 0 0 auto; color:var(--muted); font-size:.9rem; max-width:38ch}
+@media (max-width:700px){.sec-head{flex-wrap:wrap}.sec-head p{margin:0; flex-basis:100%}}
+.demo{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1.2rem; align-items:start}
+@media (max-width:880px){.demo{grid-template-columns:1fr}}
+.demo-pane{border:1px solid var(--line); background:var(--card); border-radius:4px; overflow:hidden}
+.demo-pane .bar{display:flex; align-items:center; gap:.6rem; padding:.55rem .8rem; border-bottom:1px solid var(--line); font-family:var(--mono); font-size:.72rem; color:var(--muted)}
+.demo textarea{width:100%; min-height:340px; resize:vertical; border:0; padding:1rem; background:var(--card); color:var(--ink); font-family:var(--mono); font-size:.8rem; line-height:1.7; display:block}
+.demo textarea:focus{outline:2px solid var(--accent); outline-offset:-2px}
+.findings{list-style:none; margin:0; padding:.4rem 0; max-height:340px; overflow:auto}
+.findings li{display:grid; grid-template-columns:auto 4.6rem auto 1fr; gap:.6rem; align-items:baseline; padding:.45rem .9rem; border-bottom:1px solid var(--line); font-family:var(--mono); font-size:.74rem}
+.findings li:last-child{border-bottom:0}
+.sev{font-size:.62rem; text-transform:uppercase; letter-spacing:.08em; padding:.12rem .35rem; border-radius:2px; border:1px solid currentColor}
+.sev.error{color:var(--accent)} .sev.warning{color:var(--warn)} .sev.note{color:var(--muted)}
+.findings .line{color:var(--muted)} .findings .msg{font-family:var(--sans); font-size:.82rem; color:var(--ink)}
+.empty{padding:1rem; color:var(--muted); font-family:var(--mono); font-size:.8rem}
+.demo-note{font-size:.78rem; color:var(--muted); margin:.8rem 0 0}
+.controls{display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; margin-bottom:1rem}
+.controls input[type=search]{flex:1 1 260px; font-family:var(--mono); font-size:.82rem; padding:.55rem .7rem; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:3px}
+.chip{font-family:var(--mono); font-size:.72rem; border:1px solid var(--line); background:transparent; color:var(--muted); padding:.4rem .65rem; border-radius:999px; cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink); color:var(--paper); border-color:var(--ink)}
+.table-wrap{border:1px solid var(--line); border-radius:4px; overflow:auto; background:var(--card)}
+table.rules{width:100%; border-collapse:collapse; font-size:.84rem}
+table.rules th{position:sticky; top:0; background:var(--card); text-align:left; font-family:var(--mono); font-size:.7rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); padding:.7rem .9rem; border-bottom:1px solid var(--line-strong)}
+table.rules td{padding:.55rem .9rem; border-bottom:1px solid var(--line); vertical-align:top}
+table.rules tr:last-child td{border-bottom:0}
+table.rules code{font-size:.78rem; white-space:nowrap}
+table.rules .sev{white-space:nowrap}
+table.rules .fix{text-align:center; color:var(--ok)}
+.count{font-family:var(--mono); font-size:.75rem; color:var(--muted)}
+.split{display:grid; grid-template-columns:1fr 1fr; gap:1.5rem}
+@media (max-width:880px){.split{grid-template-columns:1fr}}
+.card{border:1px solid var(--line); border-radius:4px; background:var(--card); overflow:hidden}
+.card h3{font-family:var(--mono); font-size:.75rem; text-transform:uppercase; letter-spacing:.1em; color:var(--muted); margin:0; padding:.7rem .9rem; border-bottom:1px solid var(--line)}
+pre.code{margin:0; padding:1rem; background:var(--code-bg); color:var(--code-ink); font-family:var(--mono); font-size:.78rem; line-height:1.7; overflow:auto}
+pre.code .c{color:var(--code-dim)}
+.steps{display:grid; grid-template-columns:repeat(3,1fr); gap:1.5rem; counter-reset:step}
+@media (max-width:880px){.steps{grid-template-columns:1fr}}
+.step{border-top:2px solid var(--ink); padding-top:1rem}
+.step::before{counter-increment:step; content:"0" counter(step); font-family:var(--mono); font-size:.72rem; color:var(--accent); display:block; margin-bottom:.5rem}
+.step h3{margin:.2rem 0 .5rem; font-size:1.02rem}
+.step p{margin:0; color:var(--muted); font-size:.92rem}
+footer{border-top:1px solid var(--line); padding:2.5rem 0 3rem; color:var(--muted); font-size:.85rem}
+.foot{display:flex; flex-wrap:wrap; gap:1rem; align-items:center}
+.foot nav{margin-left:auto; display:flex; gap:1.2rem; font-family:var(--mono); font-size:.78rem}
+.foot a{text-decoration:none}
+.hl{background:linear-gradient(transparent 62%, color-mix(in srgb, var(--accent) 22%, transparent) 62%)}
+.muted{color:var(--muted)}
+.kbd{font-family:var(--mono); font-size:.75rem; border:1px solid var(--line-strong); border-bottom-width:2px; border-radius:3px; padding:.05rem .35rem; background:var(--card)}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <div class="wrap">
+    <a class="wordmark" href="#top" aria-label="docs-qa home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="currentColor"/><path d="M8 22l5-12 5 8 6-13" stroke="#e2543c" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      docs-qa
+    </a>
+    <nav aria-label="Sections">
+      <a href="#demo">demo</a>
+      <a href="#rules">rules</a>
+      <a href="#install">install</a>
+      <a href="https://github.com/nyimbi/doc-qa">github</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap" id="top">
+    <section class="hero" aria-labelledby="hero-title">
+      <div>
+        <p class="eyebrow">Markdown quality gate</p>
+        <h1 id="hero-title">Ship documents that survive a hostile read.</h1>
+        <p class="lede">docs-qa checks the mechanical things a reviewer should never have to find: broken structure, dead links, missing anchors, pasted keys, inaccessible images, typography drift, and the stock phrases that make prose read like it was generated. <strong>@COUNT@ rules, one canary each, no dependencies.</strong></p>
+        <div class="actions">
+          <a class="btn" href="#install">Install</a>
+          <a class="btn ghost" href="https://github.com/nyimbi/doc-qa">Source and rules</a>
+        </div>
+        <div class="install">
+          <code>uv tool install git+https://github.com/nyimbi/doc-qa.git</code>
+          <button class="copy" type="button" data-copy="uv tool install git+https://github.com/nyimbi/doc-qa.git">copy</button>
+        </div>
+      </div>
+      <div class="terminal" aria-label="Example docs-qa output">
+        <div class="term-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span style="margin-left:.5rem">docs-qa --root .</span></div>
+        <pre><span class="cmd">$ docs-qa --root .</span>
+docs/guide.md:12: <span class="err">error TY001 em dash</span>
+docs/guide.md:40: <span class="warn">warning LINK008 bare URL in prose</span>
+docs/guide.md:76: <span class="err">error LINK001 dead link ./setup.md</span>
+docs/api.md:9:   <span class="warn">warning MD007 code block has no language</span>
+docs-qa: <span class="err">2 errors</span>, <span class="warn">2 warnings</span>, 42 files in 0.31s
+
+<span class="cmd">$ docs-qa --canary</span>
+canary: <span class="ok">55/55 rules caught a planted defect</span>
+clean document produced none</pre>
+      </div>
+    </section>
+  </div>
+
+  <div class="proof" aria-label="Properties">
+    <div><b>@COUNT@</b><span>rules, each with a canary</span></div>
+    <div><b>0</b><span>runtime dependencies</span></div>
+    <div><b>3.11+</b><span>standard library Python</span></div>
+    <div><b>SARIF</b><span>JSON, GitHub annotations</span></div>
+  </div>
+
+  <div class="wrap">
+    <section id="demo" aria-labelledby="demo-title">
+      <div class="sec-head">
+        <span class="num">01</span>
+        <h2 id="demo-title">Try the checks</h2>
+        <p>A live subset of @DEMO@ rules, run in this page. Nothing leaves your browser.</p>
+      </div>
+      <div class="demo">
+        <div class="demo-pane">
+          <div class="bar"><span>document.md</span><span style="margin-left:auto">editable</span></div>
+          <label for="sample" class="skip">Markdown to check</label>
+          <textarea id="sample" spellcheck="false" aria-describedby="demo-note"># Release notes — v2
+
+## Why it matters
+
+In order to ship faster, the team leveraged a seamless workflow.
+It is not just faster, it is better. See https://example.com for details.
+
+| Step | Owner |
+|---|---|
+| Review | Ana |
+
+![](diagram.png)
+
+```text
+unclosed
+</textarea>
+        </div>
+        <div class="demo-pane">
+          <div class="bar"><span>findings</span><span id="demo-count" style="margin-left:auto">0</span></div>
+          <ul class="findings" id="findings" aria-live="polite"></ul>
+        </div>
+      </div>
+      <p class="demo-note" id="demo-note">This demo implements a readable subset: typography, fences, heading order, tables, links, secrets and slop. The real gate parses each document and runs all @COUNT@ rules, with line-exact sources from an archived model.</p>
+    </section>
+
+    <section id="rules" aria-labelledby="rules-title">
+      <div class="sec-head">
+        <span class="num">02</span>
+        <h2 id="rules-title">The rule catalogue</h2>
+        <p>Errors fail the gate. Warnings fail only with <span class="kbd">--strict</span>. Fixable rules can be repaired with <span class="kbd">--fix</span>.</p>
+      </div>
+      <div class="controls">
+        <label for="filter" class="skip">Filter rules</label>
+        <input id="filter" type="search" placeholder="Filter by id or description" autocomplete="off">
+        <button class="chip" type="button" data-filter="all" aria-pressed="true">all</button>
+        <button class="chip" type="button" data-filter="error" aria-pressed="false">errors</button>
+        <button class="chip" type="button" data-filter="warning" aria-pressed="false">warnings</button>
+        <button class="chip" type="button" data-filter="fixable" aria-pressed="false">fixable</button>
+        <span class="count" id="rule-count">@COUNT@ rules</span>
+      </div>
+      <div class="table-wrap" style="max-height:70vh">
+        <table class="rules">
+          <thead><tr><th>Rule</th><th>Severity</th><th>Fixable</th><th>What it catches</th></tr></thead>
+          <tbody id="rule-rows">
+<tr data-severity="error" data-fixable="no"><td><code>DOC001</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>empty document</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>DOC002</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>no heading</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>DOC003</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>no H1 heading</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>DOC004</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>multiple H1 headings</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>DOC005</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>binary content or NUL byte</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>FM001</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>front matter opened and never closed</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>MD001</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>unbalanced code fence</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>MD003</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>heading level jumps</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>MD004</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>table column counts differ</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>MD005</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>empty heading</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>MD006</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>duplicate heading anchor</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>MD007</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>code block without a language</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>MD008</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>undefined reference link</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>MD009</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>unused reference definition</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>MD010</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>unclosed HTML comment</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>TY001</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>em dash</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>TY002</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>en dash</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>TY003</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>double hyphen used as a dash</td></tr>
+<tr data-severity="warning" data-fixable="yes"><td><code>TY004</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>curly quote</td></tr>
+<tr data-severity="warning" data-fixable="yes"><td><code>TY005</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>trailing whitespace</td></tr>
+<tr data-severity="error" data-fixable="yes"><td><code>TY006</code></td><td><span class="sev error">error</span></td><td class="fix">yes</td><td>invisible Unicode character</td></tr>
+<tr data-severity="warning" data-fixable="yes"><td><code>TY007</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>unusual space character</td></tr>
+<tr data-severity="warning" data-fixable="yes"><td><code>TY008</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>no final newline</td></tr>
+<tr data-severity="warning" data-fixable="yes"><td><code>TY009</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>three or more blank lines</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SLOP001</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>stock phrase</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>SLOP010</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>context-dependent stock word</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>SLOP002</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>most list items start with a bold label</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SLOP003</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>generic closing or outlook</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SLOP004</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>not-only construction</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>SLOP005</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>title-case heading</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>SLOP006</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>emoji or symbol in heading</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SLOP007</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>filler phrase</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>CLAIM001</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>status claim needs evidence</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SEC001</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>private key committed</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SEC002</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>cloud access key committed</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SEC003</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>source-host token committed</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SEC004</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>API key committed</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SEC005</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>chat token committed</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SEC006</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>payment live key committed</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SEC007</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>cloud API key committed</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SEC008</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>JSON Web Token committed</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>SEC009</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>credential-shaped assignment</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>LINK001</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>dead local link</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>LINK002</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>missing anchor</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>LINK003</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>workspace link not mounted</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>LINK004</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>dead external link</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>LINK005</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>external link refused or rate limited</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>LINK006</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>non-descriptive link text</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>LINK007</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>local link has the wrong case</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>LINK008</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>bare URL in prose</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>A11Y001</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>image without alt text</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>A11Y002</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>image alt text is a filename or filler</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>A11Y003</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>table header cell is empty</td></tr>
+<tr data-severity="error" data-fixable="yes"><td><code>SLOP008</code></td><td><span class="sev error">error</span></td><td class="fix">yes</td><td>chatbot artifact</td></tr>
+<tr data-severity="error" data-fixable="no"><td><code>SLOP009</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>not-just construction</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="install" aria-labelledby="install-title">
+      <div class="sec-head">
+        <span class="num">03</span>
+        <h2 id="install-title">Install and run</h2>
+        <p>One console script. Run it from a checkout, a tool installer, or CI.</p>
+      </div>
+      <div class="split">
+        <div class="card">
+          <h3>Install</h3>
+          <pre class="code"><span class="c"># uv</span>
+uv tool install git+https://github.com/nyimbi/doc-qa.git
+
+<span class="c"># pipx</span>
+pipx install git+https://github.com/nyimbi/doc-qa.git
+
+<span class="c"># or no install at all</span>
+python3 docs_qa.py --root .</pre>
+        </div>
+        <div class="card">
+          <h3>Everyday commands</h3>
+          <pre class="code">docs-qa --root . --errors-only
+docs-qa --root . --strict
+docs-qa --root . --statistics
+docs-qa --root . --format sarif -o qa.sarif
+docs-qa --root . --fix --diff
+docs-qa --canary</pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="how" aria-labelledby="how-title">
+      <div class="sec-head">
+        <span class="num">04</span>
+        <h2 id="how-title">How it works</h2>
+        <p>A parser, a rule registry, and a canary per rule. No judgement calls hidden in a score.</p>
+      </div>
+      <div class="steps">
+        <article class="step">
+          <h3>Parse once</h3>
+          <p>Headings, fences, tables, links, references, front matter and anchors become one document model with exact lines. Rules read the model; nothing is guessed from raw text.</p>
+        </article>
+        <article class="step">
+          <h3>Judge with a registry</h3>
+          <p>@COUNT@ rules carry an id, severity, tags and a fixable flag. Config changes severity, never silently. Ignores carry a reason and an expiry date.</p>
+        </article>
+        <article class="step">
+          <h3>Prove the gate</h3>
+          <p><span class="kbd">--canary</span> plants a defect for every rule and requires a clean document to produce nothing. A gate that has never failed proves nothing.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="configure" aria-labelledby="config-title">
+      <div class="sec-head">
+        <span class="num">05</span>
+        <h2 id="config-title">Configure and adopt</h2>
+        <p>Per-rule settings, a baseline for older documents, and machine output for CI.</p>
+      </div>
+      <div class="split">
+        <div class="card">
+          <h3>pyproject.toml</h3>
+          <pre class="code">[tool.docs-qa]
+strict = true
+exclude = ["generated", "vendor/**"]
+baseline = ".docs-qa-baseline.json"
+
+[tool.docs-qa.rules.SLOP010]
+severity = "error"
+
+[tool.docs-qa.slop]
+extra = ["circle back"]</pre>
+        </div>
+        <div class="card">
+          <h3>Adopt without a rewrite</h3>
+          <pre class="code"><span class="c"># record the current findings once</span>
+docs-qa --root . --update-baseline
+
+<span class="c"># fail only new findings from now on</span>
+docs-qa --root . --baseline .docs-qa-baseline.json
+
+<span class="c"># annotate a pull request</span>
+docs-qa --root . --format github</pre>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span>docs-qa @VERSION@. MIT licensed. Written in standard library Python.</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/nyimbi/doc-qa">github</a>
+      <a href="https://github.com/nyimbi/doc-qa/blob/main/README.md">readme</a>
+      <a href="https://github.com/nyimbi/doc-qa/blob/main/CHANGELOG.md">changelog</a>
+      <a href="https://github.com/nyimbi/doc-qa/blob/main/LICENSE">license</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  var sample = document.getElementById("sample");
+  var list = document.getElementById("findings");
+  var count = document.getElementById("demo-count");
+
+  function esc(value) {
+    return value.replace(/[&<>"]/g, function (c) {
+      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c];
+    });
+  }
+
+  var strongSlop = ["testament", "tapestry", "delve", "groundbreaking", "boasts", "nestled", "in the heart of", "game-changer", "revolutionize", "transformative", "serves as", "stands as", "cutting-edge", "best-in-class", "world-class"];
+  var softSlop = ["landscape", "leverage", "underscore", "showcase", "pivotal", "holistic", "seamless", "vibrant", "profound", "renowned", "fostering", "interplay", "at its core", "the real question", "the bottom line"];
+  var filler = ["in order to", "due to the fact that", "at this point in time", "in the event that", "it is important to note", "needless to say"];
+  var chatbot = ["i hope this helps", "let me know if you", "would you like me to", "let's dive in", "you're absolutely right", "great question"];
+
+  function check(text) {
+    var lines = text.split(/\r?\n/);
+    var out = [];
+    var fenced = false, fenceStart = 0, fenceChar = "";
+    var h1 = 0, last = 0, headingSeen = false;
+    function add(rule, sev, line, msg) { out.push({rule: rule, sev: sev, line: line, msg: msg}); }
+    lines.forEach(function (line, i) {
+      var n = i + 1;
+      var fence = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (fence) {
+        if (!fenced) { fenced = true; fenceStart = n; fenceChar = fence[1][0]; }
+        else if (fence[1][0] === fenceChar && !fence[2].trim()) fenced = false;
+        return;
+      }
+      if (fenced) return;
+
+      var heading = line.match(/^(#{1,6})\s+(.*)$/);
+      if (heading) {
+        var level = heading[1].length;
+        headingSeen = true;
+        if (level === 1) h1 += 1;
+        if (last && level > last + 1) add("MD003", "warning", n, "heading level jumps from " + last + " to " + level);
+        last = level;
+        if (!heading[2].trim()) add("MD005", "error", n, "empty heading");
+      }
+
+      var prose = line.replace(/`[^`]*`/g, " ");
+      if (prose.indexOf("\u2014") >= 0) add("TY001", "error", n, "em dash");
+      if (prose.indexOf("\u2013") >= 0) add("TY002", "error", n, "en dash");
+      if (/[“”‘’]/.test(prose)) add("TY004", "warning", n, "curly quote");
+      if (/\s$/.test(line)) add("TY005", "warning", n, "trailing whitespace");
+      if (/[\u200b\u200c\u200d\u2060\ufeff]/.test(line)) add("TY006", "error", n, "invisible Unicode character");
+
+      var lower = prose.toLowerCase();
+      filler.forEach(function (p) { if (lower.indexOf(p) >= 0) add("SLOP007", "error", n, "filler phrase '" + p + "'"); });
+      strongSlop.forEach(function (p) { if (lower.indexOf(p) >= 0) add("SLOP001", "error", n, "stock phrase '" + p + "'"); });
+      softSlop.forEach(function (p) { if (lower.indexOf(p) >= 0) add("SLOP010", "warning", n, "stock word '" + p + "'"); });
+      chatbot.forEach(function (p) { if (lower.indexOf(p) >= 0) add("SLOP008", "error", n, "chatbot artifact"); });
+      if (/\bnot only\b.*\bbut\b/.test(lower)) add("SLOP004", "error", n, "not-only construction");
+      if (/\b(?:it is|it's|this is|that is)\s+not\s+(?:just|only|merely)\b/.test(lower)) add("SLOP009", "error", n, "not-just construction");
+
+      var bare = prose.replace(/!?\[[^\]]*\]\([^)]*\)/g, "").replace(/<[^>]+>/g, "");
+      if (/https?:\/\/\S+/.test(bare)) add("LINK008", "warning", n, "bare URL in prose");
+      if (/!\[[^\]]*\]\([^)]*\)/.test(line)) {
+        var img = line.match(/!\[([^\]]*)\]\(([^)]*)\)/);
+        if (img && !img[1].trim()) add("A11Y001", "warning", n, "image has no alt text");
+      }
+      if (/\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(line)) add("SEC002", "error", n, "secret-shaped value (redacted)");
+      if (headingSeen && heading && level === 1 && h1 > 1) add("DOC004", "warning", n, "multiple H1 headings");
+    });
+    if (fenced) add("MD001", "error", fenceStart, "unbalanced code fence");
+    if (!headingSeen) add("DOC002", "warning", 1, "no heading");
+    else if (h1 === 0) add("DOC003", "warning", 1, "no H1 heading");
+
+    lines.forEach(function (line, i) {
+      if (!/^\s*\|/.test(line)) return;
+      var next = lines[i + 1] || "";
+      if (!/^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?\s*$/.test(next)) return;
+      var width = line.split("|").length;
+      var j = i + 2;
+      while (j < lines.length && /^\s*\|/.test(lines[j])) {
+        if (lines[j].split("|").length !== width) add("MD004", "error", j + 1, "table column counts differ");
+        j += 1;
+      }
+    });
+    out.sort(function (a, b) { return a.line - b.line || a.rule.localeCompare(b.rule); });
+    return out;
+  }
+
+  function render() {
+    var findings = check(sample.value);
+    var errors = findings.filter(function (f) { return f.sev === "error"; }).length;
+    count.textContent = findings.length + (findings.length === 1 ? " finding" : " findings") + (errors ? " · " + errors + " errors" : "");
+    if (!findings.length) {
+      list.innerHTML = '<li class="empty">No findings. This subset is clean.</li>';
+      return;
+    }
+    list.innerHTML = findings.map(function (f) {
+      return '<li><span class="sev ' + f.sev + '">' + f.sev + '</span><code>' + f.rule + '</code><span class="line">line ' + f.line + '</span><span class="msg">' + esc(f.msg) + '</span></li>';
+    }).join("");
+  }
+
+  var timer;
+  sample.addEventListener("input", function () {
+    clearTimeout(timer);
+    timer = setTimeout(render, 120);
+  });
+  render();
+
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var value = button.getAttribute("data-copy");
+      function done() { button.textContent = "copied"; setTimeout(function () { button.textContent = "copy"; }, 1400); }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(value).then(done, done);
+      else done();
+    });
+  });
+
+  var rows = Array.prototype.slice.call(document.querySelectorAll("#rule-rows tr"));
+  var filter = document.getElementById("filter");
+  var ruleCount = document.getElementById("rule-count");
+  var chips = Array.prototype.slice.call(document.querySelectorAll(".chip[data-filter]"));
+  var mode = "all";
+  function apply() {
+    var q = filter.value.trim().toLowerCase();
+    var shown = 0;
+    rows.forEach(function (row) {
+      var text = row.textContent.toLowerCase();
+      var sev = row.getAttribute("data-severity");
+      var fix = row.getAttribute("data-fixable") === "yes";
+      var ok = (!q || text.indexOf(q) >= 0) && (mode === "all" || (mode === "fixable" ? fix : sev === mode));
+      row.hidden = !ok;
+      if (ok) shown += 1;
+    });
+    ruleCount.textContent = shown + (shown === 1 ? " rule" : " rules");
+  }
+  filter.addEventListener("input", apply);
+  chips.forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      mode = chip.getAttribute("data-filter");
+      chips.forEach(function (c) { c.setAttribute("aria-pressed", String(c === chip)); });
+      apply();
+    });
+  });
+})();
+</script>
+</body>
+</html>
