@@ -1646,14 +1646,14 @@ def _replace_keep_case(pattern: str, replacement: str, text: str) -> str:
 	return re.sub(pattern, sub, text, flags=re.I)
 
 
-def fix_text(doc: Doc, carriers_only: bool = False, strip_metadata: bool = False) -> tuple[str, int]:
+def fix_text(doc: Doc, prose: bool = True, carriers: bool = True, metadata: bool = False) -> tuple[str, int]:
 	changes = 0
 	lines: list[str] = []
 	for i, original in enumerate(doc.lines):
-		line = strip_carriers(original)
+		line = strip_carriers(original) if carriers else original
 		if line != original:
 			changes += 1
-		if carriers_only:
+		if not prose:
 			lines.append(line)
 			continue
 		if not doc.prose(i):
@@ -1697,8 +1697,11 @@ def fix_text(doc: Doc, carriers_only: bool = False, strip_metadata: bool = False
 		else:
 			blank_run = 0
 		collapsed.append(line)
-	if strip_metadata:
-		collapsed = _strip_metadata_lines(doc, collapsed)
+	if metadata:
+		stripped = _strip_metadata_lines(doc, collapsed)
+		changes += sum(1 for before, after in zip(collapsed, stripped) if before != after)
+		changes += max(0, len(collapsed) - len(stripped))
+		collapsed = stripped
 	text = doc.newline.join(collapsed).rstrip() + doc.newline
 	return text, changes
 
@@ -1931,8 +1934,10 @@ def main(argv: list[str] | None = None) -> int:
 			except (OSError, UnicodeDecodeError):
 				continue
 			doc = parse_document(path, root, text)
-			new_text, changes = fix_text(doc, carriers_only=args.strip_watermarks and not args.fix,
-				strip_metadata=args.strip_metadata)
+			prose_fix = bool(args.fix)
+			carriers = bool(args.fix or args.strip_watermarks)
+			new_text, changes = fix_text(doc, prose=prose_fix, carriers=carriers,
+				metadata=args.strip_metadata)
 			if changes and new_text != text:
 				changed += 1
 				if args.diff:

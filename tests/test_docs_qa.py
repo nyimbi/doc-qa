@@ -256,10 +256,21 @@ class CarrierTest(unittest.TestCase):
 			self.assertIn("META001", rules)
 			self.assertIn("META002", rules)
 			doc = dq.parse_document(root / "a.md", root, body)
-			text, _ = dq.fix_text(doc, carriers_only=True, strip_metadata=True)
+			text, _ = dq.fix_text(doc, prose=False, carriers=True, metadata=True)
 			self.assertNotIn("generator:", text)
 			self.assertNotIn("generated with", text)
 			self.assertIn("title: x", text)
+
+	def test_metadata_only_leaves_carriers_and_prose(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			body = "---\ngenerator: chatgpt\n---\n\n# T\n\nIn order to start \u200b run it.\n"
+			write(root, "a.md", body)
+			doc = dq.parse_document(root / "a.md", root, body)
+			text, _ = dq.fix_text(doc, prose=False, carriers=False, metadata=True)
+			self.assertNotIn("generator:", text)
+			self.assertIn("\u200b", text)
+			self.assertIn("In order to", text)
 
 	def test_mixed_script_word_is_reported(self):
 		with tempfile.TemporaryDirectory() as tmp:
@@ -273,7 +284,7 @@ class CarrierTest(unittest.TestCase):
 			body = "# T\n\nIn order to start \u200b run it.\n"
 			write(root, "a.md", body)
 			doc = dq.parse_document(root / "a.md", root, body)
-			text, _ = dq.fix_text(doc, carriers_only=True)
+			text, _ = dq.fix_text(doc, prose=False, carriers=True)
 			self.assertNotIn("\u200b", text)
 			self.assertIn("In order to start", text)
 
