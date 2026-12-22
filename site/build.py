@@ -46,6 +46,9 @@ def render() -> str:
 
 def main() -> int:
 	rendered = render()
+	if "@@" in rendered:
+		print("site: unresolved placeholder in the rendered page", file=sys.stderr)
+		return 1
 	target = ROOT / "docs" / "index.html"
 	if "--check" in sys.argv:
 		current = target.read_text(encoding="utf-8") if target.exists() else ""
