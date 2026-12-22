@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.1.0
+
+Research on AI slop and watermarks, and the rules it supports. The note and its twelve archived sources are under `docs/research/ai-slop/`.
+
+Added:
+
+- `TY010` bidirectional control characters and `TY011` Unicode tag characters, both errors and fixable.
+- `TY012` variation selectors outside an emoji sequence.
+- `META001` tool metadata in front matter and `META002` tool signatures in comments.
+- `XSCRIPT001` mixed-script words, reported as warnings and never rewritten.
+- `--strip-watermarks` removes carriers only; `--strip-metadata` removes tool metadata only when asked.
+- Slop phrases from the field guide, split into errors and context-dependent warnings.
+
+Changed:
+
+- `--fix` preserves the zero-width joiner and the emoji variation selector inside emoji sequences.
+- The slop catalogue now includes stock phrases such as `ever-evolving`, `imagine a world` and `when it comes to`.
+
+The research states the boundary: statistical watermarks cannot be detected without the key or removed without rewriting, and provenance metadata removal destroys evidence.
+
 ## 2.0.0
 
 The gate is rebuilt around a parsed document model and a self-verifying rule registry.

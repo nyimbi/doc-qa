@@ -219,6 +219,65 @@ class FixTest(unittest.TestCase):
 			self.assertTrue(text.endswith("\n"))
 
 
+class CarrierTest(unittest.TestCase):
+	def test_tag_and_bidi_are_findings(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\ntext\U000E0041\u202e\n")
+			rules = {f.rule for f in check(root, "a.md")}
+			self.assertIn("TY011", rules)
+			self.assertIn("TY010", rules)
+
+	def test_fix_removes_carriers_and_keeps_emoji(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			body = "# T\n\nzero\u200bwidth \U000E0041 \u202e and family 👨‍👩‍👧 and ❤️\n"
+			write(root, "a.md", body)
+			doc = dq.parse_document(root / "a.md", root, body)
+			text, _ = dq.fix_text(doc)
+			self.assertNotIn("\u200b", text)
+			self.assertNotIn("\U000E0041", text)
+			self.assertNotIn("\u202e", text)
+			self.assertIn("👨‍👩‍👧", text)
+			self.assertIn("❤️", text)
+
+	def test_variation_selector_without_emoji_is_reported(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\ntext\ufe0f alone\n")
+			self.assertIn("TY012", {f.rule for f in check(root, "a.md")})
+
+	def test_tool_metadata_is_reported_and_stripped(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			body = "---\ngenerator: chatgpt\ntitle: x\n---\n\n# T\n\n<!-- generated with an AI assistant -->\n"
+			write(root, "a.md", body)
+			rules = {f.rule for f in check(root, "a.md")}
+			self.assertIn("META001", rules)
+			self.assertIn("META002", rules)
+			doc = dq.parse_document(root / "a.md", root, body)
+			text, _ = dq.fix_text(doc, carriers_only=True, strip_metadata=True)
+			self.assertNotIn("generator:", text)
+			self.assertNotIn("generated with", text)
+			self.assertIn("title: x", text)
+
+	def test_mixed_script_word_is_reported(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nA p\u0430ypal name.\n")
+			self.assertIn("XSCRIPT001", {f.rule for f in check(root, "a.md")})
+
+	def test_carriers_only_leaves_prose_alone(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			body = "# T\n\nIn order to start \u200b run it.\n"
+			write(root, "a.md", body)
+			doc = dq.parse_document(root / "a.md", root, body)
+			text, _ = dq.fix_text(doc, carriers_only=True)
+			self.assertNotIn("\u200b", text)
+			self.assertIn("In order to start", text)
+
+
 class LinkGuardTest(unittest.TestCase):
 	def test_private_targets_are_refused(self):
 		for url in ("http://127.0.0.1/x", "http://10.0.0.5/", "http://169.254.169.254/", "http://localhost/"):

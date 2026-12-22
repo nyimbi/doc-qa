@@ -1,0 +1,62 @@
+schema_version: 1
+findings:
+- id: F-SLOP-01
+  statement: AI slop is identified by clusters of surface markers (inflated significance, sales language, vague attribution, stock vocabulary, formulaic sections and chatbot residue), not by any single phrase; the markers are evidence of style, not proof of authorship.
+  sources: [src-slop-signs, src-slop-definition]
+  strength: reported
+  status: supported
+- id: F-SLOP-02
+  statement: GPT detectors misclassified 61.22% of 91 human TOEFL essays as AI-generated on average, and 97.80% were flagged by at least one of seven detectors; a detector score cannot stand in for a judgement about authorship.
+  sources: [src-slop-bias]
+  strength: reported
+  status: supported
+- id: F-SLOP-03
+  statement: A statistical watermark biases sampling toward a keyed green list and is detected from the green-token count against a null model; detection needs the key or a recovered approximation of it.
+  sources: [src-slop-kgw]
+  strength: reported
+  status: supported
+- id: F-SLOP-04
+  statement: A strong paraphraser cut watermark detection from 100% to 57.2% and DetectGPT from 70.3% to 4.6% at a 1% false-positive rate while preserving meaning, so absence of a watermark is not evidence of human authorship.
+  sources: [src-slop-dipper]
+  strength: reported
+  status: supported
+- id: F-SLOP-05
+  statement: With black-box access, an attacker can reverse-engineer and scrub a watermark, with an average success over 80% for under $50 in the authors' experiments.
+  sources: [src-slop-steal]
+  strength: reported
+  status: supported
+- id: F-SLOP-06
+  statement: Recovering a watermark's green list before paraphrasing (>0.8 F1 with 200K tokens) drops detection below 10% for schemes designed to survive paraphrase.
+  sources: [src-slop-repara]
+  strength: reported
+  status: supported
+- id: F-SLOP-07
+  statement: Unicode marks tag characters and format controls as default ignorable; they render invisibly and can carry hidden data, so stripping them from prose does not remove visible content.
+  sources: [src-slop-tagchars]
+  strength: established
+  status: supported
+- id: F-SLOP-08
+  statement: Unicode defines confusable characters and mixed-script detection because visually identical text can use different code points; tools should report the mixture and leave normalisation to the author, since silent substitution can break names and code.
+  sources: [src-slop-confusables]
+  strength: established
+  status: supported
+- id: F-SLOP-09
+  statement: C2PA records provenance as signed manifests with assertions and hard bindings; verification depends on trust anchors, and removing a manifest destroys evidence without proving who wrote the asset.
+  sources: [src-slop-c2pa]
+  strength: established
+  status: supported
+- id: F-SLOP-10
+  statement: Production statistical watermarking (SynthID-Text) is feasible at generation time according to its vendor authors, who report robustness to edits; the evaluation is not independent.
+  sources: [src-slop-synthid]
+  strength: reported
+  status: supported
+- id: F-SLOP-11
+  statement: No text-only detector reliably establishes authorship; a paraphraser or a learned watermark can defeat both watermark and detector, so detection is a risk signal, not a verdict.
+  sources: [src-slop-sadasivan, src-slop-dipper, src-slop-steal]
+  strength: reported
+  status: supported
+- id: F-SLOP-12
+  statement: Slop is defined by its effect on readers and shared information (low-quality, mass-produced content), which bounds what a local style gate can claim; it can remove markers, not measure quality.
+  sources: [src-slop-definition, src-slop-signs]
+  strength: reported
+  status: supported

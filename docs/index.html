@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>docs-qa: a deterministic gate for Markdown</title>
-<meta name="description" content="docs-qa checks human-facing Markdown for broken structure, dead links, secrets, accessibility, typography and AI slop. Standard library Python, SARIF output, 55 self-verifying rules.">
+<meta name="description" content="docs-qa checks human-facing Markdown for broken structure, dead links, secrets, accessibility, typography and AI slop. Standard library Python, SARIF output, 61 self-verifying rules.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314161a'/%3E%3Cpath d='M8 22l5-12 5 8 6-13' stroke='%23e2543c' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -143,6 +143,7 @@ footer{border-top:1px solid var(--line); padding:2.5rem 0 3rem; color:var(--mute
     <nav aria-label="Sections">
       <a href="#demo">demo</a>
       <a href="#rules">rules</a>
+      <a href="#watermarks">watermarks</a>
       <a href="#install">install</a>
       <a href="https://github.com/nyimbi/doc-qa">github</a>
     </nav>
@@ -155,7 +156,7 @@ footer{border-top:1px solid var(--line); padding:2.5rem 0 3rem; color:var(--mute
       <div>
         <p class="eyebrow">Markdown quality gate</p>
         <h1 id="hero-title">Ship documents that survive a hostile read.</h1>
-        <p class="lede">docs-qa checks the mechanical things a reviewer should never have to find: broken structure, dead links, missing anchors, pasted keys, inaccessible images, typography drift, and the stock phrases that make prose read like it was generated. <strong>55 rules, one canary each, no dependencies.</strong></p>
+        <p class="lede">docs-qa checks the mechanical things a reviewer should never have to find: broken structure, dead links, missing anchors, pasted keys, inaccessible images, typography drift, and the stock phrases that make prose read like it was generated. <strong>61 rules, one canary each, no dependencies.</strong></p>
         <div class="actions">
           <a class="btn" href="#install">Install</a>
           <a class="btn ghost" href="https://github.com/nyimbi/doc-qa">Source and rules</a>
@@ -175,14 +176,14 @@ docs/api.md:9:   <span class="warn">warning MD007 code block has no language</sp
 docs-qa: <span class="err">2 errors</span>, <span class="warn">2 warnings</span>, 42 files in 0.31s
 
 <span class="cmd">$ docs-qa --canary</span>
-canary: <span class="ok">55/55 rules caught a planted defect</span>
+canary: <span class="ok">61/61 rules caught a planted defect</span>
 clean document produced none</pre>
       </div>
     </section>
   </div>
 
   <div class="proof" aria-label="Properties">
-    <div><b>55</b><span>rules, each with a canary</span></div>
+    <div><b>61</b><span>rules, each with a canary</span></div>
     <div><b>0</b><span>runtime dependencies</span></div>
     <div><b>3.11+</b><span>standard library Python</span></div>
     <div><b>SARIF</b><span>JSON, GitHub annotations</span></div>
@@ -193,7 +194,7 @@ clean document produced none</pre>
       <div class="sec-head">
         <span class="num">01</span>
         <h2 id="demo-title">Try the checks</h2>
-        <p>A live subset of 21 rules, run in this page. Nothing leaves your browser.</p>
+        <p>A live subset of 23 rules, run in this page. Nothing leaves your browser.</p>
       </div>
       <div class="demo">
         <div class="demo-pane">
@@ -221,7 +222,7 @@ unclosed
           <ul class="findings" id="findings" aria-live="polite"></ul>
         </div>
       </div>
-      <p class="demo-note" id="demo-note">This demo implements a readable subset: typography, fences, heading order, tables, links, secrets and slop. The real gate parses each document and runs all 55 rules, with line-exact positions from a parsed document model.</p>
+      <p class="demo-note" id="demo-note">This demo implements a readable subset: typography, fences, heading order, tables, links, secrets and slop. The real gate parses each document and runs all 61 rules, with line-exact positions from a parsed document model.</p>
     </section>
 
     <section id="rules" aria-labelledby="rules-title">
@@ -237,7 +238,7 @@ unclosed
         <button class="chip" type="button" data-filter="error" aria-pressed="false">errors</button>
         <button class="chip" type="button" data-filter="warning" aria-pressed="false">warnings</button>
         <button class="chip" type="button" data-filter="fixable" aria-pressed="false">fixable</button>
-        <span class="count" id="rule-count">55 rules</span>
+        <span class="count" id="rule-count">61 rules</span>
       </div>
       <div class="table-wrap" style="max-height:70vh">
         <table class="rules">
@@ -267,6 +268,12 @@ unclosed
 <tr data-severity="warning" data-fixable="yes"><td><code>TY007</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>unusual space character</td></tr>
 <tr data-severity="warning" data-fixable="yes"><td><code>TY008</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>no final newline</td></tr>
 <tr data-severity="warning" data-fixable="yes"><td><code>TY009</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>three or more blank lines</td></tr>
+<tr data-severity="error" data-fixable="yes"><td><code>TY010</code></td><td><span class="sev error">error</span></td><td class="fix">yes</td><td>bidirectional control character</td></tr>
+<tr data-severity="error" data-fixable="yes"><td><code>TY011</code></td><td><span class="sev error">error</span></td><td class="fix">yes</td><td>Unicode tag character (hidden data channel)</td></tr>
+<tr data-severity="warning" data-fixable="yes"><td><code>TY012</code></td><td><span class="sev warning">warning</span></td><td class="fix">yes</td><td>variation selector outside an emoji sequence</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>META001</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>tool metadata in front matter</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>META002</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>tool signature in a comment</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>XSCRIPT001</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>mixed-script word</td></tr>
 <tr data-severity="error" data-fixable="no"><td><code>SLOP001</code></td><td><span class="sev error">error</span></td><td class="fix"></td><td>stock phrase</td></tr>
 <tr data-severity="warning" data-fixable="no"><td><code>SLOP010</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>context-dependent stock word</td></tr>
 <tr data-severity="warning" data-fixable="no"><td><code>SLOP002</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>most list items start with a bold label</td></tr>
@@ -346,7 +353,7 @@ docs-qa --canary</pre>
         </article>
         <article class="step">
           <h3>Judge with a registry</h3>
-          <p>55 rules carry an id, severity, tags and a fixable flag. Config changes severity, never silently. Ignores carry a reason and an expiry date.</p>
+          <p>61 rules carry an id, severity, tags and a fixable flag. Config changes severity, never silently. Ignores carry a reason and an expiry date.</p>
         </article>
         <article class="step">
           <h3>Prove the gate</h3>
@@ -355,9 +362,37 @@ docs-qa --canary</pre>
       </div>
     </section>
 
-    <section id="configure" aria-labelledby="config-title">
+
+    <section id="watermarks" aria-labelledby="wm-title">
       <div class="sec-head">
         <span class="num">05</span>
+        <h2 id="wm-title">Watermarks and hidden text</h2>
+        <p>Three kinds of mark, and only one of them is safe to remove locally.</p>
+      </div>
+      <div class="steps">
+        <article class="step">
+          <h3>Statistical watermark</h3>
+          <p>A keyed bias in token choice, added at generation. It is invisible, cannot be detected without the key, and cannot be removed without rewriting the text. The gate does not attempt either, and the absence of a detected mark is not evidence of human authorship.</p>
+        </article>
+        <article class="step">
+          <h3>Unicode carriers</h3>
+          <p>Tag characters, bidirectional controls, zero-width characters and unusual spaces render as nothing and can carry data. <span class="kbd">TY006</span>, <span class="kbd">TY010</span>, <span class="kbd">TY011</span> and <span class="kbd">TY012</span> report them; <span class="kbd">--fix</span> strips them, keeping emoji joiners where they change what a reader sees.</p>
+        </article>
+        <article class="step">
+          <h3>Provenance metadata</h3>
+          <p>Generator keys and tool signatures in front matter or comments are reported by <span class="kbd">META001</span> and <span class="kbd">META002</span>. <span class="kbd">--strip-metadata</span> removes them only when asked, because provenance can be evidence.</p>
+        </article>
+      </div>
+      <div class="card" style="margin-top:1.5rem">
+        <h3>Carrier removal, not rewriting</h3>
+        <pre class="code">docs-qa --root . --strip-watermarks --strip-metadata
+docs-qa --root . --fix --diff</pre>
+      </div>
+      <p class="demo-note">Mixed-script words are reported by <span class="kbd">XSCRIPT001</span> and never rewritten. The full argument, with twelve archived sources, is in the <a href="https://github.com/nyimbi/doc-qa/blob/main/docs/research/ai-slop/REPORT.md">research report</a>.</p>
+    </section>
+    <section id="configure" aria-labelledby="config-title">
+      <div class="sec-head">
+        <span class="num">06</span>
         <h2 id="config-title">Configure and adopt</h2>
         <p>Per-rule settings, a baseline for older documents, and machine output for CI.</p>
       </div>
@@ -393,7 +428,7 @@ docs-qa --root . --format github</pre>
 
 <footer>
   <div class="wrap foot">
-    <span>docs-qa 2.0.0. MIT licensed. Written in standard library Python.</span>
+    <span>docs-qa 2.1.0. MIT licensed. Written in standard library Python.</span>
     <nav aria-label="Footer">
       <a href="https://github.com/nyimbi/doc-qa">github</a>
       <a href="https://github.com/nyimbi/doc-qa/blob/main/README.md">readme</a>
@@ -453,6 +488,8 @@ docs-qa --root . --format github</pre>
       if (/[“”‘’]/.test(prose)) add("TY004", "warning", n, "curly quote");
       if (/\s$/.test(line)) add("TY005", "warning", n, "trailing whitespace");
       if (/[\u200b\u200c\u200d\u2060\ufeff]/.test(line)) add("TY006", "error", n, "invisible Unicode character");
+      if (/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(line)) add("TY010", "error", n, "bidirectional control character");
+      if (/[\u{E0000}-\u{E007F}]/u.test(line)) add("TY011", "error", n, "Unicode tag character (hidden data)");
 
       var lower = prose.toLowerCase();
       filler.forEach(function (p) { if (lower.indexOf(p) >= 0) add("SLOP007", "error", n, "filler phrase '" + p + "'"); });

@@ -1,0 +1,218 @@
+schema_version: 1
+sources:
+- id: src-slop-signs
+  stale: false
+  title: 'Wikipedia: Signs of AI writing'
+  publisher: 'WikiProject AI Cleanup, Wikipedia'
+  url: https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing
+  fetched: '2026-12-22'
+  tier: T3
+  kind: review
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-signs.md
+  raw: docs/research/sources/raw/src-slop-signs.html
+  markdown: docs/research/sources/md/src-slop-signs.md
+  sha256: 45b4c8ea43b8d286d8119491a3edb7324b2bec18a23b9c7d13705707c3d89d36
+  bytes: 1135854
+  used_in: []
+  claims:
+  - 'AI writing has recognisable surface patterns: inflated significance, sales language, vague attribution, formulaic challenges and outlook sections, stock vocabulary, and chatbot residue. They are evidence of style, not proof of authorship.'
+- id: src-slop-definition
+  stale: false
+  title: 'AI slop'
+  publisher: 'Wikipedia'
+  url: https://en.wikipedia.org/wiki/AI_slop
+  fetched: '2026-12-22'
+  tier: T3
+  kind: review
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-definition.md
+  raw: docs/research/sources/raw/src-slop-definition.html
+  markdown: docs/research/sources/md/src-slop-definition.md
+  sha256: 3c3ada35be59174915e3452c868a31a60278434a0507cf8abd91ad57db25116c
+  bytes: 746829
+  used_in: []
+  claims:
+  - 'AI slop is low-quality, mass-produced generated content; it is defined by its effect on readers and the commons rather than by a detector score.'
+- id: src-slop-kgw
+  stale: false
+  title: 'A Watermark for Large Language Models (Kirchenbauer et al., 2023)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2301.10226
+  fetched: '2026-12-22'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-kgw.md
+  raw: docs/research/sources/raw/src-slop-kgw.pdf
+  markdown: docs/research/sources/md/src-slop-kgw.md
+  sha256: 7690ccaa0ff7038219c966d8466b63d5d241e30beff9aeb2860e205ab392fc20
+  bytes: 1461511
+  used_in: []
+  claims:
+  - 'A keyed watermark can bias token sampling toward a pseudo-random green list and be detected from token counts, with negligible quality loss in the authors'' tests; detection requires the key.'
+- id: src-slop-dipper
+  stale: false
+  title: 'Paraphrasing evades detectors of AI-generated text, but retrieval is an effective defense (Krishna et al., 2023)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2303.13408
+  fetched: '2026-12-22'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-dipper.md
+  raw: docs/research/sources/raw/src-slop-dipper.pdf
+  markdown: docs/research/sources/md/src-slop-dipper.md
+  sha256: bf8572a4a30cf6bc6005be21bde9c7eaf3361721f640a67e122de508065680d7
+  bytes: 1127892
+  used_in: []
+  claims:
+  - 'A strong paraphraser cuts watermark detection and detector accuracy sharply, so rewriting is a cheap removal route and absence of a watermark is not evidence of human authorship.'
+- id: src-slop-steal
+  stale: false
+  title: 'Watermark Stealing in Large Language Models (Jovanovic et al., 2024)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2402.19361
+  fetched: '2026-12-22'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-steal.md
+  raw: docs/research/sources/raw/src-slop-steal.pdf
+  markdown: docs/research/sources/md/src-slop-steal.md
+  sha256: 23a3729443627877cf856a39002f7d7625952d00482b7c86a0348b075ff1dd8a
+  bytes: 711902
+  used_in: []
+  claims:
+  - 'An attacker with only black-box access can estimate a watermark''s green list and then scrub it, turning paraphrase removal from near zero to high success for long texts.'
+- id: src-slop-repara
+  stale: false
+  title: 'Revisiting the Robustness of Watermarking to Paraphrasing Attacks (Rastogi and Pruthi, 2024)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2411.05277
+  fetched: '2026-12-22'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-repara.md
+  raw: docs/research/sources/raw/src-slop-repara.pdf
+  markdown: docs/research/sources/md/src-slop-repara.md
+  sha256: fa7f5d3099a155a9226f056445c2c4721b30c267dea6df1d1e7523845e2561af
+  bytes: 477086
+  used_in: []
+  claims:
+  - 'Recovering the green list before paraphrasing makes watermark removal far more effective, including on schemes designed to survive paraphrase, while meaning is preserved.'
+- id: src-slop-bias
+  stale: false
+  title: 'GPT detectors are biased against non-native English writers (Liang et al., 2023)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2304.02819
+  fetched: '2026-12-22'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-bias.md
+  raw: docs/research/sources/raw/src-slop-bias.pdf
+  markdown: docs/research/sources/md/src-slop-bias.md
+  sha256: 9019ad9a465a7e5a6d13e372a1eccbb51321aa50a046e4510385865234194efb
+  bytes: 2004775
+  used_in: []
+  claims:
+  - 'Detectors misclassified a large share of non-native English essays as AI-generated, so a detector score cannot stand in for a judgement about authorship.'
+- id: src-slop-sadasivan
+  stale: false
+  title: 'Can AI-Generated Text be Reliably Detected? (Sadasivan et al., 2023)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2303.11156
+  fetched: '2026-12-22'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-sadasivan.md
+  raw: docs/research/sources/raw/src-slop-sadasivan.pdf
+  markdown: docs/research/sources/md/src-slop-sadasivan.md
+  sha256: b351d56fbef0c7d918eefe9301487b18e0af173bc764b3b0e20cedd5c66717e3
+  bytes: 12370118
+  used_in: []
+  claims:
+  - 'Detection is fundamentally fragile: a paraphraser can remove a watermark or detector signal while preserving meaning, so reliable attribution from text alone is not available.'
+- id: src-slop-confusables
+  stale: false
+  title: 'UTS #39: Unicode Security Mechanisms'
+  publisher: 'Unicode Consortium'
+  url: https://www.unicode.org/reports/tr39/
+  fetched: '2026-12-22'
+  tier: T1
+  kind: regulator
+  publisher_sells: false
+  credibility: 0.9
+  archive: docs/research/sources/src-slop-confusables.md
+  raw: docs/research/sources/raw/src-slop-confusables.html
+  markdown: docs/research/sources/md/src-slop-confusables.md
+  sha256: aba0abe1891b47c98acd65e91153ca9352473d7ea1ae4b03b6686d22c656f87c
+  bytes: 138281
+  used_in: []
+  claims:
+  - 'Unicode defines confusable characters and mixed-script detection because visually identical text can carry different code points; identifiers should be checked, not silently normalised.'
+- id: src-slop-tagchars
+  stale: false
+  title: 'UAX #44: Unicode Character Database'
+  publisher: 'Unicode Consortium'
+  url: https://www.unicode.org/reports/tr44/
+  fetched: '2026-12-22'
+  tier: T1
+  kind: regulator
+  publisher_sells: false
+  credibility: 0.9
+  archive: docs/research/sources/src-slop-tagchars.md
+  raw: docs/research/sources/raw/src-slop-tagchars.html
+  markdown: docs/research/sources/md/src-slop-tagchars.md
+  sha256: d951c7cf4f697c238e7a96ab891cf27fdf0b1d94454aa0071a9d5b0d3a0e1ab4
+  bytes: 293585
+  used_in: []
+  claims:
+  - 'Unicode marks a set of code points as default ignorable; tag characters and format controls are invisible in most renderers and can carry hidden data.'
+- id: src-slop-synthid
+  stale: false
+  title: 'Scalable watermarking for identifying large language model outputs (Nature, 2024)'
+  publisher: 'Google DeepMind, Nature'
+  url: https://www.nature.com/articles/s41586-024-08025-4
+  fetched: '2026-12-22'
+  tier: T1
+  kind: paper
+  publisher_sells: true
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-synthid.md
+  raw: docs/research/sources/raw/src-slop-synthid.html
+  markdown: docs/research/sources/md/src-slop-synthid.md
+  sha256: 60e4a83fd6fb2fc07f48bff47206fe909a25dd85ef5e7680585382924f67cbc2
+  bytes: 431786
+  used_in: []
+  claims:
+  - 'A production statistical watermark can be embedded at generation time and detected with a key; the vendor reports robustness to edits, but independence is absent.'
+- id: src-slop-c2pa
+  stale: false
+  title: 'C2PA Technical Specification 2.3'
+  publisher: 'Coalition for Content Provenance and Authenticity'
+  url: https://spec.c2pa.org/specifications/specifications/2.3/specs/C2PA_Specification.pdf
+  fetched: '2026-12-22'
+  tier: T1
+  kind: regulator
+  publisher_sells: false
+  credibility: 0.85
+  archive: docs/research/sources/src-slop-c2pa.md
+  raw: docs/research/sources/raw/src-slop-c2pa.pdf
+  markdown: docs/research/sources/md/src-slop-c2pa.md
+  sha256: ff2a76b8226ae28592deeaff90d45ca0d69f1cf0b629c9b4a4e51a8dcb9e0053
+  bytes: 7645779
+  used_in: []
+  claims:
+  - 'C2PA records provenance as signed manifests attached to assets, so an asset can carry assertions about its origin and edits; verification needs the manifest and trust anchors, and removal is not proof of authorship.'

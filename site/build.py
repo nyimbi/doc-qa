@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 import docs_qa  # noqa: E402
 
-DEMO_RULES = 21
+DEMO_RULES = 23
 
 
 def rows() -> str:

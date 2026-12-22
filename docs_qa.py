@@ -43,7 +43,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
@@ -255,10 +255,37 @@ UNUSUAL_SPACE = {0x00A0: "no-break space", 0x2007: "figure space", 0x2009: "thin
 				 0x202F: "narrow no-break space", 0x3000: "ideographic space"}
 
 
+TAG_RANGE = range(0xE0000, 0xE0080)
+BIDI = {0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+		0x2066, 0x2067, 0x2068, 0x2069}
+VARIATION = set(range(0xFE00, 0xFE10)) | set(range(0xE0100, 0xE01F0))
+EMOJI_RANGES = [(0x1F000, 0x1FAFF), (0x1F1E6, 0x1F1FF), (0x2600, 0x27BF), (0x2B00, 0x2BFF)]
+
+
+def is_emoji(char: str) -> bool:
+	code = ord(char)
+	return any(low <= code <= high for low, high in EMOJI_RANGES)
+
+
+def _emoji_joined(text: str, char: str) -> bool:
+	index = text.find(char)
+	while index >= 0:
+		before = text[index - 1] if index > 0 else ""
+		after = text[index + 1] if index + 1 < len(text) else ""
+		if not (before and after and is_emoji(before) and is_emoji(after)):
+			return False
+		index = text.find(char, index + 1)
+	return True
+
+
 def invisible_char(text: str) -> str | None:
 	for char in text:
 		code = ord(char)
-		if code in INVISIBLE or 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF or 0xE0000 <= code <= 0xE007F:
+		if code in BIDI or code in TAG_RANGE or code in VARIATION:
+			continue
+		if code in INVISIBLE:
+			if code == 0x200D and _emoji_joined(text, char):
+				continue
 			return f"U+{code:04X}"
 	return None
 
@@ -679,6 +706,8 @@ STRONG_SLOP = [
 	"testament", "tapestry", "delve", "groundbreaking", "boasts",
 	"nestled", "in the heart of", "game-changer", "revolutionize",
 	"transformative", "cutting-edge", "best-in-class", "world-class",
+	"ever-evolving", "fast-paced world", "in today's world", "imagine a world",
+	"unlock the potential", "navigate the complexities",
 ]
 # Words that are slop in an abstract sentence and the domain's own term in a technical one.
 AMBIGUOUS = [
@@ -691,8 +720,91 @@ AMBIGUOUS = [
 FILLER = [
 	"it is important to note", "in order to", "due to the fact that",
 	"at this point in time", "in the event that", "it should be noted",
-	"needless to say", "for all intents and purposes",
+	"needless to say", "for all intents and purposes", "it is worth noting",
+	"at the end of the day", "when it comes to",
 ]
+
+
+@rule("TY010", "error", "bidirectional control character", "# T\n\ntext\u202e hidden\n", fixable=True)
+def r_ty010(doc: Doc, ctx) -> list[Finding]:
+	out = []
+	for i, line in enumerate(doc.lines):
+		for char in line:
+			if ord(char) in BIDI:
+				out.append(emit(doc, "TY010", i + 1, f"bidirectional control U+{ord(char):04X}"))
+				break
+	return out
+
+
+@rule("TY011", "error", "Unicode tag character (hidden data channel)",
+		"# T\n\ntext\U000E0041\U000E0042\n", fixable=True)
+def r_ty011(doc: Doc, ctx) -> list[Finding]:
+	out = []
+	for i, line in enumerate(doc.lines):
+		for char in line:
+			if ord(char) in TAG_RANGE:
+				out.append(emit(doc, "TY011", i + 1, "Unicode tag character; it can carry hidden text"))
+				break
+	return out
+
+
+@rule("TY012", "warning", "variation selector outside an emoji sequence",
+		"# T\n\ntext\ufe0f alone\n", fixable=True)
+def r_ty012(doc: Doc, ctx) -> list[Finding]:
+	out = []
+	for i, line in enumerate(doc.lines):
+		if not doc.prose(i):
+			continue
+		for j, char in enumerate(line):
+			if ord(char) not in VARIATION:
+				continue
+			before = line[j - 1] if j > 0 else ""
+			if not (before and is_emoji(before)):
+				out.append(emit(doc, "TY012", i + 1,
+					f"variation selector U+{ord(char):04X} with no emoji base"))
+				break
+	return out
+
+
+@rule("META001", "warning", "tool metadata in front matter",
+		"---\ngenerator: chatgpt\n---\n\n# T\n")
+def r_meta001(doc: Doc, ctx) -> list[Finding]:
+	if doc.front_matter is None:
+		return []
+	start, end = doc.front_matter
+	out = []
+	for i in range(start, end):
+		if re.match(r"^\s*(generator|model|tool|assistant|ai_model|prompt|system_prompt)\s*:", doc.lines[i], re.I):
+			out.append(emit(doc, "META001", i + 1, "tool metadata in front matter"))
+	return out
+
+
+@rule("META002", "warning", "tool signature in a comment",
+		"# T\n\n<!-- generated with an AI assistant -->\n")
+def r_meta002(doc: Doc, ctx) -> list[Finding]:
+	pattern = re.compile(r"(generated (with|by)|written (with|by)|created (with|by))[^.]{0,60}"
+		r"(chatgpt|claude|copilot|gemini|gpt|language model|ai assistant)", re.I)
+	out = []
+	for i, line in enumerate(doc.lines):
+		if pattern.search(line):
+			out.append(emit(doc, "META002", i + 1, "tool signature in a comment"))
+	return out
+
+
+@rule("XSCRIPT001", "warning", "mixed-script word",
+		"# T\n\nA p\u0430ypal name.\n")
+def r_xscript001(doc: Doc, ctx) -> list[Finding]:
+	out = []
+	for i, line in enumerate(doc.lines):
+		if not doc.prose(i):
+			continue
+		for token in re.findall(r"\b[A-Za-z\u0370-\u03FF\u0400-\u04FF]{3,}\b", visible(line)):
+			has_latin = any("a" <= ch.lower() <= "z" for ch in token)
+			has_other = any(0x0370 <= ord(ch) <= 0x04FF for ch in token)
+			if has_latin and has_other:
+				out.append(emit(doc, "XSCRIPT001", i + 1, f"mixed-script word '{token}'"))
+				break
+	return out
 
 
 @rule("SLOP001", "error", "stock phrase", "# T\n\nThis is a testament to the team.\n")
@@ -1472,6 +1584,29 @@ def write_baseline(findings: list[Finding], root: Path, path: Path) -> None:
 # --------------------------------------------------------------------------- fix
 
 
+def strip_carriers(text: str) -> str:
+	"""Remove invisible carriers, keeping joiners and the emoji variation selector inside emoji."""
+	out = []
+	for index, char in enumerate(text):
+		code = ord(char)
+		if code in BIDI or code in TAG_RANGE:
+			continue
+		if code in VARIATION:
+			before = text[index - 1] if index > 0 else ""
+			if char == "\ufe0f" and before and is_emoji(before):
+				out.append(char)
+			continue
+		if code in INVISIBLE:
+			if code == 0x200D:
+				before = text[index - 1] if index > 0 else ""
+				after = text[index + 1] if index + 1 < len(text) else ""
+				if before and after and is_emoji(before) and is_emoji(after):
+					out.append(char)
+			continue
+		out.append(char)
+	return "".join(out)
+
+
 QUOTES = {"\u201c": '"', "\u201d": '"', "\u2018": "'", "\u2019": "'"}
 FILLER_FIX = [
 	(r"\bin order to\b", "to"),
@@ -1511,13 +1646,16 @@ def _replace_keep_case(pattern: str, replacement: str, text: str) -> str:
 	return re.sub(pattern, sub, text, flags=re.I)
 
 
-def fix_text(doc: Doc) -> tuple[str, int]:
+def fix_text(doc: Doc, carriers_only: bool = False, strip_metadata: bool = False) -> tuple[str, int]:
 	changes = 0
 	lines: list[str] = []
 	for i, original in enumerate(doc.lines):
-		line = "".join(char for char in original if ord(char) not in INVISIBLE)
+		line = strip_carriers(original)
 		if line != original:
 			changes += 1
+		if carriers_only:
+			lines.append(line)
+			continue
 		if not doc.prose(i):
 			lines.append(line)
 			continue
@@ -1559,8 +1697,28 @@ def fix_text(doc: Doc) -> tuple[str, int]:
 		else:
 			blank_run = 0
 		collapsed.append(line)
+	if strip_metadata:
+		collapsed = _strip_metadata_lines(doc, collapsed)
 	text = doc.newline.join(collapsed).rstrip() + doc.newline
 	return text, changes
+
+
+META_KEY = re.compile(r"^\s*(generator|model|tool|assistant|ai_model|prompt|system_prompt)\s*:", re.I)
+META_COMMENT = re.compile(r"(generated (with|by)|written (with|by)|created (with|by))[^.]{0,60}"
+	r"(chatgpt|claude|copilot|gemini|gpt|language model|ai assistant)", re.I)
+
+
+def _strip_metadata_lines(doc: Doc, lines: list[str]) -> list[str]:
+	out = []
+	for i, line in enumerate(lines):
+		if doc.front_matter and doc.front_matter[0] <= i < doc.front_matter[1] and META_KEY.match(line):
+			continue
+		if "<!--" in line and META_COMMENT.search(line):
+			line = re.sub(r"<!--.*?-->", "", line).rstrip()
+			if not line.strip():
+				continue
+		out.append(line)
+	return out
 
 
 # --------------------------------------------------------------------------- output
@@ -1727,7 +1885,9 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--baseline", type=Path, help="suppress findings recorded in this baseline")
 	parser.add_argument("--update-baseline", action="store_true", help="write the baseline from current findings")
 	parser.add_argument("--check-ignores", action="store_true", help="report unused and reasonless ignore directives")
-	parser.add_argument("--fix", action="store_true", help="apply safe fixes (whitespace, quotes, filler, artifacts)")
+	parser.add_argument("--fix", action="store_true", help="apply safe fixes (whitespace, quotes, filler, artifacts, carriers)")
+	parser.add_argument("--strip-watermarks", action="store_true", help="remove invisible carrier characters only")
+	parser.add_argument("--strip-metadata", action="store_true", help="remove tool metadata from front matter and comments")
 	parser.add_argument("--diff", action="store_true", help="with --fix, print the diff and do not write")
 	parser.add_argument("--links", action="store_true", help="check external links (network; off by default)")
 	parser.add_argument("--refresh", action="store_true", help="ignore the link cache")
@@ -1763,7 +1923,7 @@ def main(argv: list[str] | None = None) -> int:
 	files = collect_files(root, paths, cfg.excludes)
 
 	started = time.time()
-	if args.fix:
+	if args.fix or args.strip_watermarks or args.strip_metadata:
 		changed = 0
 		for path in files:
 			try:
@@ -1771,7 +1931,8 @@ def main(argv: list[str] | None = None) -> int:
 			except (OSError, UnicodeDecodeError):
 				continue
 			doc = parse_document(path, root, text)
-			new_text, changes = fix_text(doc)
+			new_text, changes = fix_text(doc, carriers_only=args.strip_watermarks and not args.fix,
+				strip_metadata=args.strip_metadata)
 			if changes and new_text != text:
 				changed += 1
 				if args.diff:

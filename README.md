@@ -2,7 +2,7 @@
 
 A deterministic gate for human-facing Markdown. It checks typography, structure, links, secrets, accessibility and AI slop, and it stops a document before review when something mechanical is wrong.
 
-Standard-library Python. No network unless asked. Fifty-five rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
+Standard-library Python. No network unless asked. Sixty-one rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
 
 The documentation site is [nyimbi.github.io/doc-qa](https://nyimbi.github.io/doc-qa/).
 
@@ -99,6 +99,12 @@ docs-qa: 1 errors, 1 warnings, 42 files in 0.31s
 | `TY007` | warning | yes | unusual space character |
 | `TY008` | warning | yes | no final newline |
 | `TY009` | warning | yes | three or more blank lines |
+| `TY010` | error | yes | bidirectional control character |
+| `TY011` | error | yes | Unicode tag character (hidden data channel) |
+| `TY012` | warning | yes | variation selector outside an emoji sequence |
+| `META001` | warning |  | tool metadata in front matter |
+| `META002` | warning |  | tool signature in a comment |
+| `XSCRIPT001` | warning |  | mixed-script word |
 | `SLOP001` | error |  | stock phrase |
 | `SLOP010` | warning |  | context-dependent stock word |
 | `SLOP002` | warning |  | most list items start with a bold label |
@@ -142,6 +148,18 @@ Slop is split by how confidently it can be judged, because a false positive cost
 - `--fix` removes what can be removed without changing meaning; the rest stays a finding.
 
 The rule of thumb: a phrase a reader could delete without losing information is an error; a phrase that may carry technical meaning is a warning.
+
+## Watermarks and hidden text
+
+A text can carry three different kinds of mark, and they need different treatment.
+
+- A statistical watermark is a keyed bias in token choice, added at generation time. Without the key it cannot be detected, and removing it means rewriting the text. docs-qa does not attempt either. The absence of a detected watermark is not evidence of human authorship.
+- Unicode carriers are code points that render as nothing: zero-width characters, bidirectional controls, tag characters, unusual spaces and some variation selectors. `TY006`, `TY010`, `TY011` and `TY012` report them; `--fix` and `--strip-watermarks` remove them. The zero-width joiner and the emoji variation selector are kept inside emoji sequences, where they change what the reader sees.
+- Metadata records provenance beside the text. `META001` reports generator or model keys in front matter, and `META002` reports tool signatures in comments. `--strip-metadata` removes them only on request, because that record can be evidence.
+
+Mixed-script words are reported by `XSCRIPT001` and never rewritten: normalising can break names, quotations and code.
+
+The research behind these choices, with twelve archived sources, is in [docs/research/ai-slop/REPORT.md](docs/research/ai-slop/REPORT.md).
 
 ## Configuration
 
