@@ -51,7 +51,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.6.2"
+VERSION = "2.7.0"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
@@ -1463,6 +1463,38 @@ def _worst_paragraph(doc: Doc, extra: list[str]) -> tuple[int, float] | None:
 	return best
 
 
+def _paragraph_profiles(doc: Doc, extra: list[str]) -> list[dict]:
+	markers = _markers(doc, extra)
+	out = []
+	words = weight = 0
+	start = 0
+	parts: list[str] = []
+	strong: list[str] = []
+	soft: list[str] = []
+	for i, line in enumerate(doc.lines + [""]):
+		prose = i < len(doc.lines) and doc.prose(i) and line.strip()
+		if prose and not line.lstrip().startswith(("#", "|")):
+			if not words:
+				start = i + 1
+			words += len(line.split())
+			parts.append(line.strip())
+			row = markers[i]
+			strong += row["strong"] + row["filler"] + row["chatbot"]
+			soft += row["ambiguous"]
+			weight += 2 * len(row["strong"]) + 2 * len(row["filler"]) + 2 * len(row["chatbot"])
+			if row["vague"]:
+				weight += 1
+				strong.append("vague attribution")
+			continue
+		if words >= 10:
+			out.append({"line": start, "words": words, "density": weight * 1000.0 / words,
+				"markers": sorted(set(strong)), "soft": sorted(set(soft)),
+				"text": " ".join(parts)[:140]})
+		words = weight = 0
+		parts, strong, soft = [], [], []
+	return out
+
+
 @rule("SLOP014", "warning", "document slop density",
 	"# T\n\n" + ("word " * 120) + "This is a testament. It is important to note that experts say it works. In order to begin, a myriad of things.\n")
 def r_slop014(doc: Doc, ctx) -> list[Finding]:
@@ -1927,7 +1959,7 @@ def asset_findings(root: Path, docs: list[Doc]) -> tuple[list[Finding], int]:
 
 def run(root: Path, files: list[Path], cfg: Config, links: bool, refresh: bool,
 		timeout: float, rate: float, max_links: int, jobs: int = 1,
-		assets: bool = False) -> tuple[list[Finding], dict]:
+		assets: bool = False, review: bool = False) -> tuple[list[Finding], dict]:
 	stats = {"files": len(files), "links_checked": 0, "links_skipped": 0, "jobs": jobs,
 		"assets_scanned": 0}
 	if jobs > 1 and not links and len(files) > 1:
@@ -1975,6 +2007,8 @@ def run(root: Path, files: list[Path], cfg: Config, links: bool, refresh: bool,
 		extra, scanned = asset_findings(root, docs)
 		findings.extend(extra)
 		stats["assets_scanned"] = scanned
+	if review:
+		stats["docs"] = docs
 	return findings, stats
 
 
@@ -2236,6 +2270,45 @@ def rel_path(path: Path, root: Path) -> str:
 	return str(path)
 
 
+def render_slop_review(docs: list[Doc], root: Path, limit: int, extra: list[str]) -> str:
+	lines = ["Slop review: the mechanical profile, for a person to judge.", ""]
+	for doc in docs:
+		stats = _prose_stats(doc)
+		sentences = _sentences(doc)
+		lengths = [len(sentence.split()) for _, sentence in sentences]
+		mean = sum(lengths) / len(lengths) if lengths else 0
+		variance = sum((value - mean) ** 2 for value in lengths) / len(lengths) if lengths else 0
+		cv = (variance ** 0.5) / mean if mean else 0
+		markers = _markers(doc, extra)
+		weight = sum(2 * (len(row["strong"]) + len(row["filler"]) + len(row["chatbot"]))
+			+ (1 if row["vague"] else 0) for row in markers)
+		density = weight * 1000.0 / stats["words"] if stats["words"] else 0
+		lines.append(rel_path(doc.path, root))
+		lines.append(f"  {stats['words']} words; density {density:.1f} per 1000; "
+			f"sentences {len(lengths)} (mean {mean:.1f}, CV {cv:.2f}); "
+			f"hedges {stats['hedges'] * 1000.0 / stats['words'] if stats['words'] else 0:.1f} per 1000; "
+			f"nominalisations {stats['nominal'] * 1000.0 / stats['words'] if stats['words'] else 0:.1f} per 1000")
+		profiles = _paragraph_profiles(doc, extra)
+		if not profiles:
+			lines.append("  no paragraph of 10 words or more")
+		for row in sorted(profiles, key=lambda item: item["density"], reverse=True)[:limit]:
+			markers_text = ", ".join(row["markers"][:4]) or "none"
+			soft_text = f"; soft: {', '.join(row['soft'][:4])}" if row["soft"] else ""
+			lines.append(f"  line {row['line']}: {row['words']} words, density {row['density']:.1f}, "
+				f"markers: {markers_text}{soft_text}")
+			lines.append(f"    {row['text']}")
+		lines.append("")
+	lines += [
+		"Reader test (docs/READER-TEST.md):",
+		"  1. Summarise each paragraph in one sentence. Cut what restates the heading or another paragraph.",
+		"  2. For every claim, name the evidence, number or example behind it.",
+		"  3. Ask what it would cost the writer to be wrong about this paragraph.",
+		"  4. Find the hard part. Equal depth everywhere means it was not found.",
+		"  5. Read it aloud. Uniform rhythm and over-explanation are audible.",
+	]
+	return "\n".join(lines)
+
+
 def render_text(findings: list[Finding], root: Path, errors_only: bool) -> str:
 	shown = [f for f in findings if f.severity == "error"] if errors_only else findings
 	rows = []
@@ -2412,6 +2485,8 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--rewrite-slop", action="store_true", help="with --fix, replace stock phrases with neutral wording")
 	parser.add_argument("--strip-metadata", action="store_true", help="remove tool metadata from front matter and comments")
 	parser.add_argument("--slop-score", action="store_true", help="report slop density for every document")
+	parser.add_argument("--slop-review", action="store_true", help="print a per-paragraph slop profile and the reader test")
+	parser.add_argument("--review-limit", type=int, default=5, help="paragraphs shown per document in --slop-review")
 	parser.add_argument("--diff", action="store_true", help="with --fix, print the diff and do not write")
 	parser.add_argument("--links", action="store_true", help="check external links (network; off by default)")
 	parser.add_argument("--assets", action="store_true", help="inspect linked images and PDFs for C2PA, EXIF and XMP metadata")
@@ -2433,6 +2508,9 @@ def main(argv: list[str] | None = None) -> int:
 		return explain(args.explain)
 
 	root = args.root.resolve()
+	if args.slop_review and (args.format != "text" or args.json):
+		print("docs-qa: --slop-review writes a text report; use --format text", file=sys.stderr)
+		return 2
 	if not root.exists():
 		print(f"docs-qa: root does not exist: {root}", file=sys.stderr)
 		return 2
@@ -2460,7 +2538,8 @@ def main(argv: list[str] | None = None) -> int:
 		findings = [f for f in check_doc(doc, ctx)
 			if f.rule not in {"LINK001", "LINK002", "LINK003", "LINK007"}]
 		findings.extend(Finding("warning", "CFG001", config_path or root, 1, message) for message in cfg.warnings)
-		stats = {"files": 1, "links_checked": 0, "links_skipped": 0, "jobs": 1, "assets_scanned": 0}
+		stats = {"files": 1, "links_checked": 0, "links_skipped": 0, "jobs": 1, "assets_scanned": 0,
+			"docs": [doc]}
 		files = []
 		started = time.time()
 	elif args.changed:
@@ -2475,7 +2554,7 @@ def main(argv: list[str] | None = None) -> int:
 		paths = [Path(p) for p in args.paths] or [root]
 		files = collect_files(root, paths, cfg.excludes)
 	if not args.stdin:
-		jobs = args.jobs if args.jobs > 0 else ((os.cpu_count() or 1) if len(files) >= 200 else 1)
+		jobs = 1 if args.slop_review else (args.jobs if args.jobs > 0 else ((os.cpu_count() or 1) if len(files) >= 200 else 1))
 
 		started = time.time()
 		if args.fix or args.strip_watermarks or args.strip_metadata or args.rewrite_slop:
@@ -2502,7 +2581,7 @@ def main(argv: list[str] | None = None) -> int:
 				print(f"docs-qa: fixed {changed} file(s)")
 
 		findings, stats = run(root, files, cfg, args.links, args.refresh, args.timeout, args.rate,
-			args.max_links, jobs, assets=args.assets)
+			args.max_links, jobs, assets=args.assets, review=args.slop_review)
 	findings.extend(Finding("warning", "CFG001", config_path or root, 1, message) for message in cfg.warnings)
 	suppressed = 0
 	baseline_path = args.baseline or (Path(cfg.baseline) if cfg.baseline else None)
@@ -2521,6 +2600,8 @@ def main(argv: list[str] | None = None) -> int:
 	warnings = [f for f in findings if f.severity != "error"]
 	elapsed = time.time() - started
 
+	if args.slop_review:
+		print(render_slop_review(stats.get("docs", []), root, max(1, args.review_limit), cfg.slop_extra))
 	if args.format == "json" or args.json:
 		report = render_json(findings, root, stats, elapsed)
 	elif args.format == "sarif":

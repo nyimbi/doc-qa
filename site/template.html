@@ -278,6 +278,7 @@ docs-qa --root . -j 0
 docs-qa --root . --slop-score
 docs-qa --root . --assets
 printf '%s' "$MSG" | docs-qa --stdin
+docs-qa --root . --slop-review
 docs-qa --root . --format sarif -o qa.sarif
 docs-qa --root . --fix --diff
 docs-qa --root . --rewrite-slop --diff
@@ -380,6 +381,7 @@ docs-qa --root . --format github</pre>
       <a href="https://github.com/nyimbi/doc-qa">github</a>
       <a href="https://github.com/nyimbi/doc-qa/blob/main/README.md">readme</a>
       <a href="https://github.com/nyimbi/doc-qa/blob/main/CHANGELOG.md">changelog</a>
+      <a href="https://github.com/nyimbi/doc-qa/blob/main/docs/READER-TEST.md">reader test</a>
       <a href="https://github.com/nyimbi/doc-qa/blob/main/LICENSE">license</a>
     </nav>
   </div>

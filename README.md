@@ -54,6 +54,7 @@ docs-qa --root . --fix --diff        # preview safe fixes
 docs-qa --root . --rewrite-slop --diff  # preview neutral rewrites of stock phrases
 docs-qa --root . --changed            # only files changed since the merge base
 docs-qa --root . --slop-score         # density for every document
+docs-qa --root . --slop-review        # paragraph profile and reader test
 docs-qa --root . --assets             # C2PA, EXIF and XMP in linked images and PDFs
 printf '%s' "$MSG" | docs-qa --stdin   # commit messages and other text
 docs-qa --root . -j 0                 # one worker per CPU
@@ -176,6 +177,17 @@ Removal is tiered by what can be done without guessing.
 5. Statistical watermarks: not removable locally, by design.
 
 The gate never sends text to a model, so every rewrite is deterministic and reviewable. If a model rewrites outside the gate, run docs-qa on the result and it will show whether the markers came back.
+
+### Reader review
+
+The profile is for a person, not a threshold. `--slop-review` prints, per document, the word count, marker density, sentence mean and variation, hedging and nominalisation density, and the five densest paragraphs with their line numbers, markers and first line. It ends with the five questions of [docs/READER-TEST.md](docs/READER-TEST.md): summarise each paragraph, name the evidence, ask what it would cost to be wrong, find the hard part, read it aloud.
+
+```bash
+docs-qa --root . --slop-review docs/guide.md
+docs-qa --root . --slop-review --review-limit 8
+```
+
+A paragraph at density zero is still shown if it is among the densest five. That is deliberate: the gate is blindest where no marker fires.
 
 ### Calibration
 
@@ -370,7 +382,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.6.2
+- uses: nyimbi/doc-qa@v2.7.0
   with:
     root: .
     format: github

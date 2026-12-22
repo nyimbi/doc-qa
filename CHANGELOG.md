@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.7.0
+
+Reader review mode.
+
+Added:
+
+- `--slop-review` prints a per-document mechanical profile: words, density, sentence mean and variation, hedging and nominalisation density, and the densest paragraphs with line numbers, markers and text. Paragraphs at zero density appear when they are among the densest, so the blind spots are visible.
+- `--review-limit` sets how many paragraphs are shown per document.
+- `docs/READER-TEST.md`: the five questions a person applies after the profile, what a pass means, how to record the outcome and what the test does not cover.
+- The site and README point at the reader test.
+
 ## 2.6.2
 
 Folded the later research and implementation into the research documents.

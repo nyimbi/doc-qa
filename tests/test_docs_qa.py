@@ -421,6 +421,26 @@ class AssetTest(unittest.TestCase):
 			self.assertIn("EXIF", message)
 
 
+class ReviewTest(unittest.TestCase):
+	def test_review_prints_paragraphs_and_reader_test(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			body = ("# T\n\n" + "The parser records each heading and its anchor for the section. " * 4
+				+ "\n\nIn order to begin, this is a testament to the team. Experts say it works.\n")
+			write(root, "a.md", body)
+			result = subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root),
+				"--slop-review"], capture_output=True, text=True)
+			self.assertIn("Slop review", result.stdout)
+			self.assertIn("Reader test", result.stdout)
+			self.assertIn("line", result.stdout)
+			self.assertIn("testament", result.stdout)
+
+	def test_review_refuses_machine_formats(self):
+		result = subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", ".",
+			"--slop-review", "--format", "json"], capture_output=True, text=True)
+		self.assertEqual(result.returncode, 2)
+
+
 class StdinTest(unittest.TestCase):
 	def run_stdin(self, text, *args):
 		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", ".", "--stdin", *args],
