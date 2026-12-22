@@ -84,6 +84,7 @@ All sources are archived under `docs/research/sources/` with raw bytes, a text c
 - The open-access zero-width steganography article was blocked by a bot challenge at PMC and PeerJ; the Unicode standards carry the carrier argument without it.
 - The C2PA 2.5 PDF failed to parse in poppler; version 2.3 was archived instead and is used for the provenance claims.
 - No archived source measures slop-marker precision and recall on documentation; the phrase lists remain heuristics, not a calibrated classifier.
+- The first pass concluded that no public corpus of judged slop existed. A later search found Bench Labs SlopFinder (human votes on perceived slop, MIT) and Shaib et al. (expert span annotations, data not yet released). The corpora and the measurements run against two of them are recorded in `bench/README.md`; the earlier conclusion is corrected there.
 - No source gives a reliable method to detect a statistical watermark without its key; the absence of detection is not recorded as evidence of anything.
 
 ## Citation discharge

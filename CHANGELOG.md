@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3.1
+
+Calibration corpora and the measurements that keep the slop claims honest.
+
+- `bench/README.md` lists the released human-judged slop data, authorship corpora and their licences and limits.
+- `bench/from_human_detectors.py` converts the Russell news corpus to calibration JSONL.
+- Measured on 300 AP news documents: `SLOP001` precision 0.89 at recall 0.28; density precision 1.0 at recall 0.02 at the default threshold. On 279 SlopFinder votes, density best F1 0.465.
+- Corrected the research note's earlier claim that no public slop corpus existed.
+
 ## 2.3.0
 
 Removing slop, not only naming it.

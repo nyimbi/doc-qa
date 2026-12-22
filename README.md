@@ -178,7 +178,9 @@ python3 bench/calibrate.py corpus.jsonl
 python3 bench/calibrate.py corpus.jsonl --json
 ```
 
-Public corpora such as HC3, CHEAT, M4, RAID and TuringBench label authorship, not quality. They are a proxy: a rule that separates model output from human text may be measuring register rather than slop. Add editor-judged slop and clean documents for the real target. No public corpus of editor-judged AI slop was found in this research.
+[bench/README.md](bench/README.md) lists the corpora, licences and formats. The closest slop-specific resources are Bench Labs SlopFinder, which collects human votes on perceived slop, and Shaib et al., whose expert span annotations are not released yet. HC3, CHEAT, M4, RAID, TuringBench and the Russell news corpus label authorship, so they are proxies: a rule that separates model output from human text may be measuring register rather than slop.
+
+Measured on 300 AP news documents from the Russell corpus (150 human, 150 AI): `SLOP001` reached precision 0.89 at recall 0.28, while `SLOP014` density reached precision 1.0 at recall 0.02 at the default threshold. On 279 non-neutral SlopFinder votes, density reached a best F1 of 0.465. Neither is an editor-judged documentation set, and the density threshold remains an editorial default until one exists.
 
 ### Slop density and structure
 
@@ -333,7 +335,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.3.0
+- uses: nyimbi/doc-qa@v2.3.1
   with:
     root: .
     format: github
