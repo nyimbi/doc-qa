@@ -300,6 +300,78 @@ class LinkGuardTest(unittest.TestCase):
 		self.assertTrue(ok)
 
 
+class SlopTest(unittest.TestCase):
+	def test_density_fires_on_slop_and_not_on_technical_prose(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			slop = "# Report\n\n" + ("word " * 110) + "This is a testament. In order to begin, we leverage a seamless workflow. Experts say it matters.\n"
+			write(root, "slop.md", slop)
+			self.assertIn("SLOP014", {f.rule for f in check(root, "slop.md")})
+			human = "# Guide\n\n" + ("The parser records each heading with its line number and anchor. " * 8) + "A link to [the manual](https://example.com) names its target.\n"
+			write(root, "human.md", human)
+			self.assertNotIn("SLOP014", {f.rule for f in check(root, "human.md")})
+
+	def test_repeated_openings_and_vague_attribution(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			body = "# T\n\n" + " ".join(["The system is good."] * 8) + " Experts say it works.\n"
+			write(root, "a.md", body)
+			self.assertIn("SLOP011", {f.rule for f in check(root, "a.md")})
+			self.assertIn("SLOP013", {f.rule for f in check(root, "a.md")})
+
+	def test_slop_score_reports_every_marker(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\n" + ("word " * 130) + "A seamless result.\n")
+			self.assertFalse(any(f.rule == "SLOP014" for f in check(root, "a.md")))
+			result = subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root),
+				"--slop-score", "--format", "json"], capture_output=True, text=True)
+			payload = json.loads(result.stdout)
+			self.assertIn("SLOP014", {f["rule"] for f in payload["findings"]})
+
+
+class IntegrationTest(unittest.TestCase):
+	def run_cli(self, root, *args):
+		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root), *args],
+			capture_output=True, text=True)
+
+	def test_parallel_matches_serial(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			for n in range(4):
+				write(root, f"d{n}.md", f"# Doc {n}\n\nA — dash and [dead](missing.md).\n")
+			serial = json.loads(self.run_cli(root, "--format", "json", "-j", "1").stdout)
+			parallel = json.loads(self.run_cli(root, "--format", "json", "-j", "2").stdout)
+			self.assertEqual(serial["findings"], parallel["findings"])
+
+	def test_junit_output(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			write(root, "a.md", "# T\n\nA — b\n")
+			result = self.run_cli(root, "--format", "junit")
+			self.assertIn("<testsuite", result.stdout)
+			self.assertIn("<failure type=\"TY001\"", result.stdout)
+
+	def test_changed_checks_only_the_diff(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			self.run_git(root, "init")
+			self.run_git(root, "config", "user.email", "test@example.com")
+			self.run_git(root, "config", "user.name", "Test")
+			write(root, "clean.md", "# Clean\n\nText.\n")
+			write(root, "changed.md", "# Changed\n\nText.\n")
+			self.run_git(root, "add", ".")
+			self.run_git(root, "commit", "-m", "base")
+			write(root, "changed.md", "# Changed\n\nA — b\n")
+			result = self.run_cli(root, "--changed", "--base", "HEAD", "--format", "json")
+			payload = json.loads(result.stdout)
+			self.assertEqual(payload["summary"]["files"], 1)
+			self.assertEqual(payload["findings"][0]["path"], "changed.md")
+
+	def run_git(self, root, *args):
+		return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True)
+
+
 class CliTest(unittest.TestCase):
 	def run_cli(self, root, *args):
 		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root), *args],

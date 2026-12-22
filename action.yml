@@ -1,0 +1,25 @@
+name: docs-qa
+description: Run the docs-qa Markdown gate and annotate the pull request
+inputs:
+  root:
+    description: Repository root
+    default: "."
+  args:
+    description: Extra docs-qa arguments
+    default: "--errors-only"
+  format:
+    description: Report format (github, sarif, json, junit, text)
+    default: "github"
+  jobs:
+    description: Worker processes, 0 for the CPU count
+    default: "0"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: >-
+        python3 "${GITHUB_ACTION_PATH}/docs_qa.py"
+        --root "${{ inputs.root }}"
+        --format "${{ inputs.format }}"
+        --jobs "${{ inputs.jobs }}"
+        ${{ inputs.args }}

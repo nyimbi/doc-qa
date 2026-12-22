@@ -26,12 +26,14 @@ import json
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
+from functools import lru_cache
 from difflib import unified_diff
 from ipaddress import ip_address
 from pathlib import Path
@@ -43,7 +45,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
@@ -161,6 +163,7 @@ class Doc:
 	unclosed_comment: int | None
 	fence_open: int | None
 	fence_start_info: str
+	features: dict = field(default_factory=dict)
 
 	def prose(self, index: int) -> bool:
 		return 0 <= index < len(self.masked) and not self.masked[index]
@@ -480,6 +483,28 @@ def parse_document(path: Path, root: Path, text: str) -> Doc:
 	return Doc(path, root, rel, text, lines, newline, masked, fence_info, headings,
 			   links, definitions, used_definitions, anchors, tables, front_matter,
 			   final_newline, unclosed_comment, fence_open, fence_start_info)
+def _markers(doc: Doc, extra: list[str]) -> list[dict]:
+	key = ("markers", tuple(extra))
+	if key in doc.features:
+		return doc.features[key]
+	data = [{"strong": [], "ambiguous": [], "filler": [], "chatbot": [], "vague": False}
+		for _ in doc.lines]
+	extra_re = _extra_re(tuple(extra))
+	for i, line in enumerate(doc.lines):
+		if not doc.prose(i):
+			continue
+		lower = slop_view(line)
+		row = data[i]
+		row["strong"] = [m.group(0) for m in STRONG_RE.finditer(lower)]
+		row["strong"] += [m.group(0) for m in extra_re.finditer(lower)]
+		row["ambiguous"] = [m.group(0) for m in AMBIG_RE.finditer(lower)]
+		row["filler"] = [m.group(0) for m in FILLER_RE.finditer(lower)]
+		row["chatbot"] = [m.group(0) for m in CHATBOT_RE.finditer(lower)]
+		row["vague"] = bool(VAGUE.search(lower)) and not re.search(r"\]\(|\bsrc-|\bF[-\w]*\d|\[\d+\]", line)
+	doc.features[key] = data
+	return data
+
+
 # --------------------------------------------------------------------------- rules
 
 
@@ -707,7 +732,8 @@ STRONG_SLOP = [
 	"nestled", "in the heart of", "game-changer", "revolutionize",
 	"transformative", "cutting-edge", "best-in-class", "world-class",
 	"ever-evolving", "fast-paced world", "in today's world", "imagine a world",
-	"unlock the potential", "navigate the complexities",
+	"unlock the potential", "navigate the complexities", "unleash",
+	"supercharge", "game-changing",
 ]
 # Words that are slop in an abstract sentence and the domain's own term in a technical one.
 AMBIGUOUS = [
@@ -716,13 +742,37 @@ AMBIGUOUS = [
 	"fostering", "interplay", "at its core", "the real question",
 	"what really matters", "future outlook", "despite these challenges",
 	"the bottom line", "unlock the", "empower", "serves as", "stands as",
+	"dive into", "harness", "myriad", "plethora", "realm", "cornerstone",
+	"streamline", "elevate", "navigate", "paradigm shift",
 ]
 FILLER = [
 	"it is important to note", "in order to", "due to the fact that",
 	"at this point in time", "in the event that", "it should be noted",
 	"needless to say", "for all intents and purposes", "it is worth noting",
-	"at the end of the day", "when it comes to",
+	"at the end of the day", "when it comes to", "in today's fast-paced world",
 ]
+
+def _alternation(phrases: tuple[str, ...]) -> re.Pattern:
+	parts = sorted({phrase for phrase in phrases if phrase}, key=len, reverse=True)
+	if not parts:
+		return re.compile(r"(?!x)x")
+	return re.compile("|".join(re.escape(part) for part in parts), re.I)
+
+
+@lru_cache(maxsize=64)
+def _extra_re(extra: tuple[str, ...]) -> re.Pattern:
+	return _alternation(extra)
+
+
+STRONG_RE = _alternation(tuple(STRONG_SLOP))
+AMBIG_RE = _alternation(tuple(AMBIGUOUS))
+FILLER_RE = _alternation(tuple(FILLER))
+CHATBOT_RE = _alternation(tuple([
+	"i hope this helps", "let me know if you", "would you like me to",
+	"here is a comprehensive", "let's dive in", "let us dive in",
+	"you're absolutely right", "great question", "of course!",
+	"as an ai language model", "i cannot browse",
+]))
 
 
 @rule("TY010", "error", "bidirectional control character", "# T\n\ntext\u202e hidden\n", fixable=True)
@@ -809,30 +859,17 @@ def r_xscript001(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP001", "error", "stock phrase", "# T\n\nThis is a testament to the team.\n")
 def r_slop001(doc: Doc, ctx) -> list[Finding]:
-	out = []
-	extra = tuple(ctx.slop_extra)
-	for i, line in enumerate(doc.lines):
-		if not doc.prose(i):
-			continue
-		lower = slop_view(line)
-		for phrase in STRONG_SLOP + list(extra):
-			if phrase in lower:
-				out.append(emit(doc, "SLOP001", i + 1, f"stock phrase '{phrase}'"))
-	return out
+	markers = _markers(doc, ctx.slop_extra)
+	return [emit(doc, "SLOP001", i + 1, f"stock phrase '{phrase}'")
+		for i, row in enumerate(markers) for phrase in row["strong"]]
 
 
 @rule("SLOP010", "warning", "context-dependent stock word", "# T\n\nA rich landscape.\n")
 def r_slop010(doc: Doc, ctx) -> list[Finding]:
-	out = []
-	for i, line in enumerate(doc.lines):
-		if not doc.prose(i):
-			continue
-		lower = slop_view(line)
-		for phrase in AMBIGUOUS:
-			if phrase in lower:
-				out.append(emit(doc, "SLOP010", i + 1,
-								f"stock word '{phrase}'; keep it only if it is the domain's own term"))
-	return out
+	markers = _markers(doc, ctx.slop_extra)
+	return [emit(doc, "SLOP010", i + 1,
+		f"stock word '{phrase}'; keep it only if it is the domain's own term")
+		for i, row in enumerate(markers) for phrase in row["ambiguous"]]
 
 
 @rule("SLOP002", "warning", "most list items start with a bold label",
@@ -883,15 +920,9 @@ def r_slop006(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP007", "error", "filler phrase", "# T\n\nIt is important to note that it works.\n")
 def r_slop007(doc: Doc, ctx) -> list[Finding]:
-	out = []
-	for i, line in enumerate(doc.lines):
-		if not doc.prose(i):
-			continue
-		lower = slop_view(line)
-		for phrase in FILLER:
-			if phrase in lower:
-				out.append(emit(doc, "SLOP007", i + 1, f"filler phrase '{phrase}'"))
-	return out
+	markers = _markers(doc, ctx.slop_extra)
+	return [emit(doc, "SLOP007", i + 1, f"filler phrase '{phrase}'")
+		for i, row in enumerate(markers) for phrase in row["filler"]]
 
 
 STATUS_CLAIMS = ["fully operational", "fully implemented", "fielded system",
@@ -1128,6 +1159,42 @@ def _has_anchor(doc: Doc, anchor: str) -> bool:
 	return want in {name.lower() for name in doc.anchors} or want == "top"
 # --------------------------------------------------------------------------- extra slop rules
 
+FORMULA_HEADINGS = {"challenges and opportunities", "future outlook", "key takeaways", "final thoughts"}
+VAGUE = re.compile(r"\b(experts|studies|research|analysts|observers|critics|scientists|sources)\s+"
+	r"(say|show|suggests?|agree|argue|believe|report|indicate)\b", re.I)
+
+
+def _sentences(doc: Doc) -> list[tuple[int, str]]:
+	out = []
+	for i, line in enumerate(doc.lines):
+		if not doc.prose(i):
+			continue
+		text = re.sub(r"!?\[[^\]]*\]\([^)]*\)", " ", visible(line))
+		text = re.sub(r"[*_`#>]", "", text)
+		for sentence in re.split(r"(?<=[.!?])\s+", text):
+			if len(sentence.split()) >= 4:
+				out.append((i + 1, sentence.strip()))
+	return out
+
+
+def _slop_weight(doc: Doc, extra: list[str]) -> tuple[float, list[str], int]:
+	words = sum(len(re.sub(r"[*_`#>|]", " ", line).split()) for i, line in enumerate(doc.lines) if doc.prose(i))
+	if words == 0:
+		return 0.0, [], 0
+	weight, markers = 0, []
+	for row in _markers(doc, extra):
+		weight += 2 * len(row["strong"]) + len(row["ambiguous"]) + 2 * len(row["filler"])
+		weight += 2 * len(row["chatbot"]) + (1 if row["vague"] else 0)
+		markers += row["strong"] + row["ambiguous"] + row["filler"] + row["chatbot"]
+		if row["vague"]:
+			markers.append("vague attribution")
+	for heading in doc.headings:
+		if heading.title.lower().strip(" :") in FORMULA_HEADINGS:
+			weight += 2
+			markers.append(f"heading '{heading.title}'")
+	return weight * 1000.0 / words, markers, words
+
+
 CHATBOT = [
 	"i hope this helps", "let me know if you", "would you like me to",
 	"here is a comprehensive", "let's dive in", "let us dive in",
@@ -1139,15 +1206,9 @@ NOT_JUST = re.compile(r"\b(?:it is|it'?s|this is|that is)\s+not\s+(?:just|only|m
 
 @rule("SLOP008", "error", "chatbot artifact", "# T\n\nI hope this helps.\n", fixable=True)
 def r_slop008(doc: Doc, ctx) -> list[Finding]:
-	out = []
-	for i, line in enumerate(doc.lines):
-		if not doc.prose(i):
-			continue
-		lower = slop_view(line).strip()
-		for phrase in CHATBOT:
-			if phrase in lower:
-				out.append(emit(doc, "SLOP008", i + 1, f"chatbot artifact '{phrase}'"))
-	return out
+	markers = _markers(doc, ctx.slop_extra)
+	return [emit(doc, "SLOP008", i + 1, f"chatbot artifact '{phrase}'")
+		for i, row in enumerate(markers) for phrase in row["chatbot"]]
 
 
 @rule("SLOP009", "error", "not-just construction",
@@ -1155,6 +1216,48 @@ def r_slop008(doc: Doc, ctx) -> list[Finding]:
 def r_slop009(doc: Doc, ctx) -> list[Finding]:
 	return [emit(doc, "SLOP009", i + 1, "not-just construction")
 			for i, line in enumerate(doc.lines) if doc.prose(i) and NOT_JUST.search(slop_view(line))]
+
+
+@rule("SLOP011", "warning", "repeated sentence opening",
+	"# T\n\nThe system is fast. The system is safe. The system is clear. The system is cheap. The system is small. The system is quiet. The system is quick. The system is ready.\n")
+def r_slop011(doc: Doc, ctx) -> list[Finding]:
+	sentences = _sentences(doc)
+	if len(sentences) < 8:
+		return []
+	first: dict[str, list[int]] = {}
+	for line, sentence in sentences:
+		key = " ".join(sentence.lower().split()[:3])
+		first.setdefault(key, []).append(line)
+	for key, lines in first.items():
+		if len(lines) >= max(3, int(0.3 * len(sentences))):
+			return [emit(doc, "SLOP011", lines[0],
+				f"{len(lines)} of {len(sentences)} sentences open with '{key}'")]
+	return []
+
+
+@rule("SLOP012", "warning", "formulaic section heading", "# T\n\n## Future outlook\n\nText.\n")
+def r_slop012(doc: Doc, ctx) -> list[Finding]:
+	return [emit(doc, "SLOP012", h.line, f"formulaic heading '{h.title}'")
+		for h in doc.headings if h.title.lower().strip(" :") in FORMULA_HEADINGS]
+
+
+@rule("SLOP013", "warning", "vague attribution with no citation",
+	"# T\n\nExperts say the system works.\n")
+def r_slop013(doc: Doc, ctx) -> list[Finding]:
+	markers = _markers(doc, ctx.slop_extra)
+	return [emit(doc, "SLOP013", i + 1, "vague attribution with no citation")
+		for i, row in enumerate(markers) if row["vague"]]
+
+
+@rule("SLOP014", "warning", "document slop density",
+	"# T\n\n" + ("word " * 120) + "This is a testament. It is important to note that experts say it works. In order to begin, a myriad of things.\n")
+def r_slop014(doc: Doc, ctx) -> list[Finding]:
+	density, markers, words = _slop_weight(doc, ctx.slop_extra)
+	if words < 120 or density <= ctx.cfg.slop_max_density:
+		return []
+	top = ", ".join(sorted(set(markers))[:5])
+	return [emit(doc, "SLOP014", 1,
+		f"slop density {density:.1f} per 1000 words ({len(markers)} markers: {top})")]
 
 
 # --------------------------------------------------------------------------- config
@@ -1178,6 +1281,7 @@ class Config:
 	severity: dict[str, str] = field(default_factory=dict)
 	enabled: dict[str, bool] = field(default_factory=dict)
 	slop_extra: list[str] = field(default_factory=list)
+	slop_max_density: float = 8.0
 	global_ignores: list[str] = field(default_factory=list)
 	baseline: str | None = None
 	link_ttl: int = 7 * 24 * 3600
@@ -1227,6 +1331,10 @@ def load_config(root: Path, explicit: Path | None) -> tuple[Config, Path | None]
 			cfg.enabled[str(rule_id).upper()] = bool(rule_cfg["enabled"])
 	slop = raw.get("slop") or {}
 	cfg.slop_extra = [str(item).lower() for item in slop.get("extra", [])]
+	try:
+		cfg.slop_max_density = float(slop.get("max_density", cfg.slop_max_density))
+	except (TypeError, ValueError):
+		cfg.warnings.append(f"{path}: slop.max_density must be a number")
 	cfg.baseline = raw.get("baseline")
 	links = raw.get("links") or {}
 	cfg.link_ttl = int(links.get("ttl", cfg.link_ttl))
@@ -1515,8 +1623,65 @@ def collect_files(root: Path, paths: list[Path], excludes: list[str]) -> list[Pa
 	return sorted(unique.values(), key=lambda p: str(p))
 
 
+def check_one(path_text: str, root_text: str, cfg: Config) -> list[dict]:
+	path, root = Path(path_text), Path(root_text)
+	try:
+		text = path.read_text(encoding="utf-8")
+	except UnicodeDecodeError:
+		return [{"rule": "DOC000", "severity": "error", "path": rel_path(path, root), "line": 1,
+			"column": 1, "message": "file is not UTF-8"}]
+	except OSError as exc:
+		return [{"rule": "DOC008", "severity": "error", "path": rel_path(path, root), "line": 1,
+			"column": 1, "message": f"cannot read file: {exc.strerror}"}]
+	doc = parse_document(path, root, text)
+	ctx = Context(root, cfg, cfg.slop_extra, {})
+	ctx.docs[doc.path.resolve()] = doc
+	return [finding.as_dict(root) for finding in check_doc(doc, ctx)]
+
+
+def changed_files(root: Path, base: str | None) -> tuple[list[Path] | None, str]:
+	def git(*args: str) -> subprocess.CompletedProcess:
+		return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+	if git("rev-parse", "--is-inside-work-tree").returncode != 0:
+		return None, f"not a git repository: {root}"
+	if not base:
+		for candidate in ("origin/main", "origin/master", "HEAD~1"):
+			found = git("merge-base", candidate, "HEAD")
+			if found.returncode == 0 and found.stdout.strip():
+				base = found.stdout.strip()
+				break
+	if not base:
+		return None, "no base commit; pass --base"
+	diff = git("diff", "--name-only", "--diff-filter=ACMR", "-z", base, "--", "*.md")
+	if diff.returncode != 0:
+		return None, diff.stderr.strip() or "git diff failed"
+	names = [name for name in diff.stdout.split("\0") if name]
+	untracked = git("ls-files", "--others", "--exclude-standard", "-z", "--", "*.md")
+	if untracked.returncode == 0:
+		names += [name for name in untracked.stdout.split("\0") if name]
+	files = []
+	for name in dict.fromkeys(names):
+		path = (root / name).resolve()
+		if path.is_file() and path.suffix.lower() == ".md":
+			files.append(path)
+	return sorted(files), base
+
+
 def run(root: Path, files: list[Path], cfg: Config, links: bool, refresh: bool,
-		timeout: float, rate: float, max_links: int) -> tuple[list[Finding], dict]:
+		timeout: float, rate: float, max_links: int, jobs: int = 1) -> tuple[list[Finding], dict]:
+	stats = {"files": len(files), "links_checked": 0, "links_skipped": 0, "jobs": jobs}
+	if jobs > 1 and not links and len(files) > 1:
+		rows: list[dict] = []
+		try:
+			with ProcessPoolExecutor(max_workers=jobs) as pool:
+				for part in pool.map(check_one, [str(p) for p in files], [str(root)] * len(files),
+						[cfg] * len(files), chunksize=8):
+					rows.extend(part)
+			findings = [Finding(row["severity"], row["rule"], root / row["path"], row["line"],
+				row["message"], row["column"]) for row in rows]
+			return findings, stats
+		except Exception as exc:  # noqa: BLE001 - a worker may die on a huge or malformed file
+			stats["fallback"] = type(exc).__name__
 	ctx = Context(root, cfg, cfg.slop_extra, {})
 	docs: list[Doc] = []
 	findings: list[Finding] = []
@@ -1531,7 +1696,6 @@ def run(root: Path, files: list[Path], cfg: Config, links: bool, refresh: bool,
 			continue
 		doc = parse_document(path, root, text)
 		docs.append(doc)
-	stats = {"files": len(docs), "links_checked": 0, "links_skipped": 0}
 	if links:
 		urls: list[str] = []
 		for doc in docs:
@@ -1614,9 +1778,12 @@ FILLER_FIX = [
 	(r"\bat this point in time\b", "now"),
 	(r"\bin the event that\b", "if"),
 	(r"\bit should be noted that\s*", ""),
-	(r"\bit is important to note that\s*", ""),
-	(r"\bneedless to say,\s*", ""),
-	(r"\bfor all intents and purposes,\s*", ""),
+	(r"\bit is important to note that\s*", "Note that "),
+	(r"\bit should be noted that\s*", "Note that "),
+	(r"\bit is worth noting that\s*", "Note that "),
+	(r"\bat the end of the day,\s*", "In the end, "),
+	(r"\ba myriad of\b", "many"),
+	(r"\ba plethora of\b", "many"),
 	(r"\bhas the ability to\b", "can"),
 ]
 SLOP_FIX = [
@@ -1785,6 +1952,24 @@ def render_sarif(findings: list[Finding], root: Path) -> str:
 	}, indent=2)
 
 
+def render_junit(findings: list[Finding], root: Path) -> str:
+	from xml.sax.saxutils import escape
+	by_file: dict[str, list[Finding]] = {}
+	for finding in findings:
+		by_file.setdefault(rel_path(finding.path, root), []).append(finding)
+	lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites name="docs-qa">',
+		f'  <testsuite name="docs-qa" tests="{len(by_file)}" failures="{len(findings)}">']
+	for path, items in sorted(by_file.items()):
+		lines.append(f'    <testcase classname="docs-qa" name="{escape(path)}">')
+		for finding in items:
+			message = escape(f"{finding.rule} {finding.message}")
+			body = escape(f"{path}:{finding.line}: {finding.rule} {finding.message}")
+			lines.append(f'      <failure type="{finding.rule}" message="{message}">{body}</failure>')
+		lines.append('    </testcase>')
+	lines += ['  </testsuite>', '</testsuites>']
+	return "\n".join(lines)
+
+
 def render_github(findings: list[Finding], root: Path) -> str:
 	def esc(value: str) -> str:
 		return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -1879,7 +2064,10 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--config", type=Path, help="config file (else pyproject.toml or .docs-qa.toml)")
 	parser.add_argument("--exclude", action="append", default=[], help="extra glob to exclude")
 	parser.add_argument("--strict", action="store_true", help="treat warnings as errors")
-	parser.add_argument("--format", choices=("text", "json", "sarif", "github"), default="text")
+	parser.add_argument("--format", choices=("text", "json", "sarif", "github", "junit"), default="text")
+	parser.add_argument("-j", "--jobs", type=int, default=0, help="worker processes for file checks (0 = CPU count for 200+ files, else 1)")
+	parser.add_argument("--changed", action="store_true", help="check Markdown files changed since --base")
+	parser.add_argument("--base", help="git revision for --changed (default: merge-base with origin/main)")
 	parser.add_argument("--json", action="store_true", help="alias for --format json")
 	parser.add_argument("-o", "--output", type=Path, help="write the report here instead of stdout")
 	parser.add_argument("--errors-only", action="store_true", help="print errors and the summary only")
@@ -1891,6 +2079,7 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--fix", action="store_true", help="apply safe fixes (whitespace, quotes, filler, artifacts, carriers)")
 	parser.add_argument("--strip-watermarks", action="store_true", help="remove invisible carrier characters only")
 	parser.add_argument("--strip-metadata", action="store_true", help="remove tool metadata from front matter and comments")
+	parser.add_argument("--slop-score", action="store_true", help="report slop density for every document")
 	parser.add_argument("--diff", action="store_true", help="with --fix, print the diff and do not write")
 	parser.add_argument("--links", action="store_true", help="check external links (network; off by default)")
 	parser.add_argument("--refresh", action="store_true", help="ignore the link cache")
@@ -1922,8 +2111,20 @@ def main(argv: list[str] | None = None) -> int:
 	cfg.excludes += args.exclude
 	cfg.strict = cfg.strict or args.strict
 	cfg.check_ignores = args.check_ignores
-	paths = [Path(p) for p in args.paths] or [root]
-	files = collect_files(root, paths, cfg.excludes)
+	if args.slop_score:
+		cfg.slop_max_density = 0.0
+	if args.changed:
+		changed, base = changed_files(root, args.base)
+		if changed is None:
+			print(f"docs-qa: {base}", file=sys.stderr)
+			return 2
+		files = collect_files(root, changed, cfg.excludes)
+		if not args.quiet:
+			print(f"docs-qa: {len(files)} changed Markdown file(s) since {base[:12]}", file=sys.stderr)
+	else:
+		paths = [Path(p) for p in args.paths] or [root]
+		files = collect_files(root, paths, cfg.excludes)
+	jobs = args.jobs if args.jobs > 0 else ((os.cpu_count() or 1) if len(files) >= 200 else 1)
 
 	started = time.time()
 	if args.fix or args.strip_watermarks or args.strip_metadata:
@@ -1949,7 +2150,8 @@ def main(argv: list[str] | None = None) -> int:
 		if changed and not args.quiet:
 			print(f"docs-qa: fixed {changed} file(s)")
 
-	findings, stats = run(root, files, cfg, args.links, args.refresh, args.timeout, args.rate, args.max_links)
+	findings, stats = run(root, files, cfg, args.links, args.refresh, args.timeout, args.rate,
+		args.max_links, jobs)
 	findings.extend(Finding("warning", "CFG001", config_path or root, 1, message) for message in cfg.warnings)
 	suppressed = 0
 	baseline_path = args.baseline or (Path(cfg.baseline) if cfg.baseline else None)
@@ -1974,6 +2176,8 @@ def main(argv: list[str] | None = None) -> int:
 		report = render_sarif(findings, root)
 	elif args.format == "github":
 		report = render_github(findings, root)
+	elif args.format == "junit":
+		report = render_junit(findings, root)
 	else:
 		report = "" if args.quiet else render_text(findings, root, args.errors_only)
 	if args.output:
@@ -1987,6 +2191,8 @@ def main(argv: list[str] | None = None) -> int:
 				   f"{stats.get('files', 0)} files in {elapsed:.2f}s")
 		if stats.get("links_checked"):
 			summary += f", {stats['links_checked']} links checked"
+		if stats.get("fallback"):
+			summary += f", parallel fallback ({stats['fallback']})"
 		print(summary, file=sys.stderr if args.format != "text" or args.json else sys.stdout)
 	if errors:
 		return 1

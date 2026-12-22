@@ -273,6 +273,9 @@ python3 docs_qa.py --root .</pre>
           <pre class="code">docs-qa --root . --errors-only
 docs-qa --root . --strict
 docs-qa --root . --statistics
+docs-qa --root . --changed --base origin/main
+docs-qa --root . -j 0
+docs-qa --root . --slop-score
 docs-qa --root . --format sarif -o qa.sarif
 docs-qa --root . --fix --diff
 docs-qa --canary</pre>
@@ -348,7 +351,8 @@ baseline = ".docs-qa-baseline.json"
 severity = "error"
 
 [tool.docs-qa.slop]
-extra = ["circle back"]</pre>
+extra = ["circle back"]
+max_density = 6</pre>
         </div>
         <div class="card">
           <h3>Adopt without a rewrite</h3>

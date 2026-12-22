@@ -1,0 +1,7 @@
+- id: docs-qa
+  name: docs-qa
+  description: Check Markdown for structure, links, secrets, accessibility, AI slop and hidden carriers
+  entry: docs-qa
+  language: python
+  types: [markdown]
+  pass_filenames: true

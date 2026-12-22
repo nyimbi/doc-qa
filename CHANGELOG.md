@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.2.0
+
+Speed, pull-request workflow, CI formats, and a document-level slop score.
+
+Added:
+
+- `-j`/`--jobs` parallel file checks, defaulting to one worker per CPU above 200 files.
+- `--changed` and `--base` to check only Markdown changed since a git base.
+- `--format junit` for GitLab, Azure Pipelines and other CI runners.
+- `SLOP011` repeated sentence openings, `SLOP012` formulaic headings, `SLOP013` vague attribution without a citation.
+- `SLOP014` slop density per 1,000 words, with the top markers named; `--slop-score` reports it for every document; `slop.max_density` sets the threshold.
+- A seeded fuzz suite and an optional differential conformance suite against markdown-it-py.
+- `pre-commit-hooks.yaml` and a composite GitHub Action.
+- More stock phrases and safer auto-fixes (`Note that`, `many`, `In the end`).
+
+Changed:
+
+- Phrase matching uses combined regular expressions and a per-document marker cache, reducing repeated scans.
+- The 5,718-file benchmark fell from 93 seconds serial to 16 seconds with eight workers.
+
 ## 2.1.0
 
 Research on AI slop and watermarks, and the rules it supports. The note and its twelve archived sources are under `docs/research/ai-slop/`.

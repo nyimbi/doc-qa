@@ -2,7 +2,7 @@
 
 A deterministic gate for human-facing Markdown. It checks typography, structure, links, secrets, accessibility and AI slop, and it stops a document before review when something mechanical is wrong.
 
-Standard-library Python. No network unless asked. Sixty-one rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
+Standard-library Python. No network unless asked. Sixty-five rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
 
 The documentation site is [nyimbi.github.io/doc-qa](https://nyimbi.github.io/doc-qa/).
 
@@ -51,6 +51,9 @@ docs-qa --root . --errors-only       # errors and the summary
 docs-qa --root . --strict            # warnings fail too
 docs-qa --root . --format sarif -o docs-qa.sarif
 docs-qa --root . --fix --diff        # preview safe fixes
+docs-qa --root . --changed            # only files changed since the merge base
+docs-qa --root . --slop-score         # density for every document
+docs-qa --root . -j 0                 # one worker per CPU
 ```
 
 Exit codes:
@@ -136,6 +139,10 @@ docs-qa: 1 errors, 1 warnings, 42 files in 0.31s
 | `A11Y003` | warning |  | table header cell is empty |
 | `SLOP008` | error | yes | chatbot artifact |
 | `SLOP009` | error |  | not-just construction |
+| `SLOP011` | warning |  | repeated sentence opening |
+| `SLOP012` | warning |  | formulaic section heading |
+| `SLOP013` | warning |  | vague attribution with no citation |
+| `SLOP014` | warning |  | document slop density |
 
 ### Slop policy
 
@@ -148,6 +155,12 @@ Slop is split by how confidently it can be judged, because a false positive cost
 - `--fix` removes what can be removed without changing meaning; the rest stays a finding.
 
 The rule of thumb: a phrase a reader could delete without losing information is an error; a phrase that may carry technical meaning is a warning.
+
+### Slop density and structure
+
+Individual phrases are noisy. `SLOP014` adds the document view: weighted markers per 1,000 words, with the top markers named. It fires above `slop.max_density`, eight by default, on documents of at least 120 words. `--slop-score` lowers the threshold to zero for a run, so every document with markers reports its density.
+
+Three structural rules sit beside the phrase lists: `SLOP011` for repeated sentence openings, `SLOP012` for formulaic headings such as `Future outlook`, and `SLOP013` for attribution to experts, studies or analysts with no link or finding id on the line. All three are warnings, because structure can be deliberate; the density score is what makes a document's pattern visible in one number.
 
 ## Watermarks and hidden text
 
@@ -195,6 +208,7 @@ Keys:
 | `rules.ID.severity` | `error`, `warning` or `note` |
 | `rules.ID.enabled` | `false` removes the rule |
 | `slop.extra` | Extra stock phrases for `SLOP001` |
+| `slop.max_density` | Slop markers per 1,000 words that trigger `SLOP014` (default 8) |
 | `baseline` | Default baseline file |
 | `links.ttl` | Seconds a cached external result stays valid |
 | `links.allow_hosts` | Hosts exempt from the private-address guard |
@@ -236,6 +250,19 @@ docs-qa --root . --baseline .docs-qa-baseline.json
 
 A baseline stores a fingerprint per finding: rule, path and message. It never hides a different problem on the same line. Entries that stop matching are reported as `BASE001`, so the baseline shrinks as the documents improve. Refresh it after reviewing what changed; a blind update turns a baseline into a blindfold.
 
+## Speed and changed files
+
+Files are checked in parallel with `-j` (or `--jobs`): `-j 0` uses one worker per CPU, and runs of 200 files or more do this by default. The engine is deterministic regardless of worker count. On a 5,718-file repository the wall time fell from 93 seconds serial to about 14 seconds with eight workers on the development machine.
+
+`--changed` checks only Markdown files changed since a git base:
+
+```bash
+docs-qa --root . --changed
+docs-qa --root . --changed --base origin/main
+```
+
+Without `--base`, the tool takes the merge base with `origin/main`, `origin/master` or `HEAD~1`, in that order. It includes modified and untracked Markdown and skips deleted files. This is the mode a pull request should run.
+
 ## Outputs and CI
 
 ```bash
@@ -251,6 +278,7 @@ docs-qa --root . --statistics
 | `json` | Scripts and dashboards, with a summary and one object per finding |
 | `sarif` | GitHub code scanning and other SARIF consumers, with rule metadata and fingerprints |
 | `github` | Workflow annotations (`::error file=...,line=...`) |
+| `junit` | JUnit XML for GitLab, Azure Pipelines and other CI runners |
 
 Machine formats write the report to stdout and the summary to stderr, so piping into a parser is safe.
 
@@ -277,6 +305,15 @@ repos:
         language: system
         types: [markdown]
         pass_filenames: false
+```
+The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
+
+```yaml
+- uses: nyimbi/doc-qa@v2.2.0
+  with:
+    root: .
+    format: github
+    jobs: "0"
 ```
 
 ## External links
@@ -340,7 +377,7 @@ The unit tests live in [tests/test_docs_qa.py](tests/test_docs_qa.py):
 python3 -m unittest discover -s tests -v
 ```
 
-The suite covers the parser, each rule family, configuration, ignore expiry and blocks, baselines, all output formats, fixes, SSRF refusal and exit codes.
+The suite covers the parser, each rule family, configuration, ignore expiry and blocks, baselines, all output formats, fixes, SSRF refusal, parallel determinism, changed-files mode and exit codes. A seeded fuzz test runs 120 generated documents through parse, check and fix, and asserts that fixes are idempotent. When `markdown-it-py` is installed, a differential test compares heading structure with a CommonMark implementation.
 
 ## Adding a rule
 
@@ -388,7 +425,7 @@ python3 docs_qa.py --root . --strict
 
 Before a release:
 
-1. Update the version in `pyproject.toml` and `VERSION`.
+1. Update the version in `pyproject.toml` and `VERSION`, then tag the release.
 2. Add a [CHANGELOG.md](CHANGELOG.md) entry.
 3. Run the three commands above on Python 3.11, 3.12 and 3.13.
 4. Build and install the wheel in a clean environment, then run `docs-qa --version`.
