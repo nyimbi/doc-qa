@@ -79,6 +79,26 @@ Not adopted, with reasons:
 - Container stripping for DOCX, PDF, images and video: a Markdown gate is the wrong place to rewrite binary formats.
 - Visible mark inpainting: not a text problem.
 
+## Scope decision
+
+The watermark scope is fixed for the 2.x line. This table is the contract.
+
+| Layer | In scope | Behaviour |
+|---|---|---|
+| Unicode carriers in Markdown | Yes | Report and strip, with emoji exceptions |
+| Tool metadata in text | Yes | Report; strip only with `--strip-metadata` |
+| Confusables and lookalike link text | Yes | Report, never rewrite |
+| Metadata in linked local images and PDFs | Detect only | `--assets` reports C2PA, EXIF and XMP; binaries are never edited |
+| C2PA verification and trust chains | No | Needs a verifier and certificates |
+| Binary metadata stripping | No | Belongs in a container tool, not a Markdown gate |
+| Statistical text watermarks | No | No key, no model, no claim |
+| Image, audio and video watermarks | No | Different media and different tools |
+| Visible marks and inpainting | No | Not a text problem |
+
+The reasons are technical, not stylistic. A keyed statistical scheme cannot be verified without the key, tokenizer and parameters. A manifest cannot be verified without trust anchors. Binary stripping can destroy evidence and belongs to a tool that understands the container. A Markdown gate that claimed any of these would be lying.
+
+Re-open only on a concrete change: a named scheme with a public keyed verifier and tokenizer, a C2PA verifier with a trust store the repository wants to use, or a decision to become a multi-format tool. None of those is in the 2.x plan.
+
 ## What docs-qa does
 
 - Reports and strips Unicode carriers (`TY006`, `TY010`, `TY011`, `TY012`) and preserves emoji sequences.
@@ -86,9 +106,10 @@ Not adopted, with reasons:
 - Uses the Unicode UTS #39 confusables table to report mixed-script words and lookalike link text (`XSCRIPT001`, `XSCRIPT002`).
 - Refuses statistical watermark detection and removal. It has no key and does not send text to a model. The removal path is a rewrite outside the gate, followed by a docs-qa run to see whether slop markers returned.
 
-## If you want to go further
+## Deliberately deferred
 
-- Scan linked assets for EXIF, XMP and C2PA manifests, and verify signatures where trust anchors are available.
-- Add DOCX, PDF and HTML container metadata to `--strip-metadata`.
-- Add an optional rewrite adapter behind an explicit flag that reports what changed and never claims the statistical mark is gone.
-- Keep the verification rule: a clean run means no found carriers or markers, not human authorship.
+- Asset signature verification.
+- DOCX, PDF and HTML container stripping.
+- A rewrite adapter that claims statistical removal.
+
+Each is a separate tool or a separate decision, not a missing feature of this gate.

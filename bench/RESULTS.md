@@ -79,3 +79,24 @@ What the data supports:
 - Do not claim that a clean run means human authorship or that a flagged run means slop.
 
 What is still missing: a corpus of editor-judged documentation, with slop and clean labels, large enough to tune density and weights. Shaib et al. is the closest and its data is not released yet.
+
+## Resolution
+
+Decision made 2026-12-22 for the 2.6 line: `slop.max_density` stays at 8. The open calibration question is closed until a documentation corpus exists.
+
+Why 8, given the tables:
+
+- On SlopBench it flagged 25 of 1,895 AI documents and none of the 87 human controls: precision 1.0, recall 0.013.
+- Lowering to 1 raises recall to 0.074 and takes 6.1 points of extra recall for two human controls out of 87. On SlopFinder the same threshold has precision 0.591. A warning that fires on human prose at that rate costs more trust than the recall buys, especially because `--strict` can turn it into a failure.
+- No corpus of editor-judged documentation exists to justify a different trade-off. SlopBench and Russell label authorship; SlopFinder labels perceived slop on mostly short, mixed-source text.
+
+`--slop-score` remains the review mode: it sets the threshold to zero so every document with high-confidence markers reports its density, without changing the default gate. A repository that wants more sensitivity can set `slop.max_density` lower and accept the false positives.
+
+This decision has a named re-open trigger: the release of the Shaib et al. annotations, or any editor-judged documentation set of at least 200 documents. At that point:
+
+```bash
+python3 bench/fetch_slopbench.py --output slopbench.jsonl --include-hard
+python3 bench/calibrate.py that-corpus.jsonl
+```
+
+Change the default only when a threshold improves F1 at precision 0.95 or better on that corpus. Record the table here and bump the version. Until then the threshold is an editorial default backed by the tables above, not a measured optimum.

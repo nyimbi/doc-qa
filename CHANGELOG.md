@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.6.1
+
+Closed the two open items.
+
+- Calibration: `slop.max_density` stays at 8. The decision, the measured trade-offs, the review mode and the named re-open trigger are recorded in `bench/RESULTS.md`.
+- Watermark scope: a contract table in `docs/research/ai-slop/WATERMARKS.md` states what is in scope, what is deferred and why, with concrete re-open conditions. The main README points at it.
+
+No rule behaviour changed.
+
 ## 2.6.0
 
 Techniques adopted from the wider field of slop detectors.

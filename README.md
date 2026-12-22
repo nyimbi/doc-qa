@@ -188,7 +188,7 @@ python3 bench/calibrate.py corpus.jsonl --json
 
 [bench/README.md](bench/README.md) lists the corpora, licences and formats. The closest slop-specific resources are Bench Labs SlopFinder, which collects human votes on perceived slop, and Shaib et al., whose expert span annotations are not released yet. HC3, CHEAT, M4, RAID, TuringBench and the Russell news corpus label authorship, so they are proxies: a rule that separates model output from human text may be measuring register rather than slop.
 
-Measured on SlopBench (1,895 AI documents and 87 public-domain human controls at 120 words or more): `SLOP001` reached precision 1.0 at recall 0.038, `SLOP010` precision 0.997 at recall 0.160, and density at the default threshold precision 1.0 at recall 0.013, with no human control flagged. On 300 AP news documents from the Russell corpus, `SLOP001` reached precision 0.89 at recall 0.28. On 279 SlopFinder votes, density reached a best F1 of 0.465. The tables, commands and caveats are in [bench/RESULTS.md](bench/RESULTS.md). None is an editor-judged documentation set, and the density threshold remains an editorial default until one exists.
+Measured on SlopBench (1,895 AI documents and 87 public-domain human controls at 120 words or more): `SLOP001` reached precision 1.0 at recall 0.038, `SLOP010` precision 0.997 at recall 0.160, and density at the default threshold precision 1.0 at recall 0.013, with no human control flagged. On 300 AP news documents from the Russell corpus, `SLOP001` reached precision 0.89 at recall 0.28. On 279 SlopFinder votes, density reached a best F1 of 0.465. The tables, commands and caveats are in [bench/RESULTS.md](bench/RESULTS.md). None is an editor-judged documentation set. The default density threshold is resolved at 8 for the 2.x line, with the decision and re-open trigger in [bench/RESULTS.md](bench/RESULTS.md).
 
 ### Slop density and structure
 
@@ -216,7 +216,7 @@ A text can carry three different kinds of mark, and they need different treatmen
 
 Mixed-script words are reported by `XSCRIPT001` and never rewritten: normalising can break names, quotations and code. The check uses the Unicode UTS #39 confusables table (1,792 non-ASCII characters that map to ASCII), so it covers lookalikes beyond Greek and Cyrillic and names the Latin skeleton it resembles. `XSCRIPT002` does the same for link text and hosts that imitate a domain.
 
-`--assets` inspects linked images and PDFs for C2PA provenance markers, EXIF and XMP. It reports and never edits binaries. Statistical watermarks remain out of reach.
+`--assets` inspects linked images and PDFs for C2PA provenance markers, EXIF and XMP. It reports and never edits binaries. Statistical watermarks remain out of reach. The scope contract, including what is deliberately out of scope and the conditions that would reopen it, is in [docs/research/ai-slop/WATERMARKS.md](docs/research/ai-slop/WATERMARKS.md).
 
 The research behind these choices, with twelve archived sources, is in [docs/research/ai-slop/REPORT.md](docs/research/ai-slop/REPORT.md). A survey of open-source watermark removal tools, and what docs-qa adopted from it, is in [docs/research/ai-slop/WATERMARKS.md](docs/research/ai-slop/WATERMARKS.md).
 
@@ -370,7 +370,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.6.0
+- uses: nyimbi/doc-qa@v2.6.1
   with:
     root: .
     format: github
