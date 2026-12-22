@@ -22,8 +22,14 @@ It is not a prose judge. Where judgement is needed, a rule raises a finding and 
 ## Install
 
 ```bash
+uv tool install git+https://github.com/nyimbi/doc-qa.git
+pipx install git+https://github.com/nyimbi/doc-qa.git
+```
+
+From a local checkout, use its path in place of the URL:
+
+```bash
 uv tool install /path/to/doc_qa
-pipx install /path/to/doc_qa
 ```
 
 Or run it from the checkout with no installation:
