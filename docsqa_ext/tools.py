@@ -8,4 +8,6 @@ TOOLS.update({
 	"verify": "writing:verify_main",
 	"learn-voice": "writing:learn_voice_main",
 	"learn-edits": "writing:learn_edits_main",
+	"label": "trust:label_main",
+	"precision": "trust:precision_main",
 })

@@ -20,8 +20,6 @@ from . import Project, UsageError, check
 # rule prefix -> (why it matters, example of a repair)
 ADVICE = {
 	"SLOP": ("Readers skip or distrust stock phrasing.", "'leverage the cache' -> 'use the cache'"),
-	"STR": ("A repeated sentence shape reads as generated.", "Merge two of the sentences, or cut one."),
-	"DIC": ("A shorter phrase says the same.", "'in order to start' -> 'to start'"),
 	"TY": ("Invisible or unusual characters break search and copying.", "Replace the character with its plain form."),
 	"LINK": ("A dead link strands the reader.", "Point at the file's current path."),
 	"REF": ("The reader will look for something that is not there.", "Name the current file or function."),

@@ -2576,9 +2576,24 @@ def list_rules() -> int:
 	return 0
 
 
-def explain(rule_id: str) -> int:
-	item = RULES.get(rule_id.upper())
+def explain(rule_id: str, root: Path = Path(".")) -> int:
+	rule_id = rule_id.upper()
+	measured = root / ".docs-qa-precision.json"
+	if measured.is_file():
+		from docsqa_ext import trust
+		row = trust.load_precision(measured).get(rule_id)
+		if row:
+			print(trust.describe(rule_id, row))
+	item = RULES.get(rule_id)
 	if item is None:
+		import docsqa_ext
+		docsqa_ext.load()
+		for check in docsqa_ext.CHECKS.values():
+			if rule_id in check.rules:
+				severity, summary = check.rules[rule_id]
+				print(f"{rule_id}  {severity}\n{summary}\n\noptional: --check {check.name}"
+					+ (" --allow-exec" if check.needs_exec else ""))
+				return 0
 		print(f"docs-qa: no rule {rule_id}", file=sys.stderr)
 		return 2
 	print(f"{item.id}  {item.severity}\n{item.summary}\n")
@@ -2629,6 +2644,9 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--canary", action="store_true", help="prove every rule catches a planted defect")
 	parser.add_argument("--check", metavar="NAMES", help="also run these optional checks (comma separated)")
 	parser.add_argument("--allow-exec", action="store_true", help="let checks run commands from this repository")
+	parser.add_argument("--demote", type=Path, metavar="FILE", help="lower rules that a precision file shows to be weak")
+	parser.add_argument("--scores", action="store_true", help="print integrity, truth, usability and style scores")
+	parser.add_argument("--ratchet", type=Path, metavar="FILE", help="fail when a file's score drops below its recorded best")
 	argv = sys.argv[1:] if argv is None else list(argv)
 	if argv and argv[0] in TOOL_NAMES:
 		import docsqa_ext.tools
@@ -2647,7 +2665,7 @@ def main(argv: list[str] | None = None) -> int:
 	if args.list_rules:
 		return list_rules()
 	if args.explain:
-		return explain(args.explain)
+		return explain(args.explain, args.root)
 
 	root = args.root.resolve()
 	if args.slop_review and (args.format != "text" or args.json):
@@ -2751,6 +2769,25 @@ def main(argv: list[str] | None = None) -> int:
 		write_baseline(findings, root, target if target.is_absolute() else root / target)
 		if not args.quiet:
 			print(f"docs-qa: baseline written to {target}")
+	demoted: set[str] = set()
+	drops: list[str] = []
+	scores = ""
+	if args.demote or args.scores or args.ratchet:
+		import docsqa_ext
+		from docsqa_ext import trust
+		try:
+			if args.demote:
+				demoted = trust.demote(findings, trust.load_precision(args.demote))
+			if args.scores or args.ratchet:
+				checked = [] if args.stdin else files
+				table = trust.scores_by_file(findings, checked, root)
+				scores = trust.render_scores(table) if args.scores else ""
+				if args.ratchet:
+					target = args.ratchet if args.ratchet.is_absolute() else root / args.ratchet
+					drops = trust.ratchet(table, target)
+		except docsqa_ext.UsageError as exc:
+			print(f"docs-qa: {exc}", file=sys.stderr)
+			return 2
 	errors = [f for f in findings if f.severity == "error"]
 	warnings = [f for f in findings if f.severity != "error"]
 	elapsed = time.time() - started
@@ -2786,9 +2823,14 @@ def main(argv: list[str] | None = None) -> int:
 		if stats.get("fallback"):
 			summary += f", parallel fallback ({stats['fallback']})"
 		print(summary, file=sys.stderr if args.format != "text" or args.json else sys.stdout)
-	if errors:
+	machine = sys.stderr if args.format != "text" or args.json else sys.stdout
+	if scores:
+		print(scores, file=machine)
+	for drop in drops:
+		print(f"docs-qa: {drop}", file=sys.stderr)
+	if errors or drops:
 		return 1
-	if cfg.strict and warnings:
+	if cfg.strict and any(f.rule not in demoted for f in warnings):
 		return 1
 	return 0
 

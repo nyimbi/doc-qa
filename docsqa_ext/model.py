@@ -137,7 +137,7 @@ def rewrite_main(argv: list[str]) -> int:
 	kept = rejected = 0
 	for start, block in reversed(paragraphs(doc)):  # from the end, so line numbers above stay true
 		inside = [f for f in current if start <= f.line < start + len(block)
-			and f.rule.startswith(("SLOP", "STR", "DIC"))]
+			and f.rule.startswith("SLOP")]
 		if not inside:
 			continue
 		old = "\n".join(block)
