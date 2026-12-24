@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>docs-qa: a deterministic gate for Markdown</title>
-<meta name="description" content="docs-qa checks human-facing Markdown for broken structure, dead links, secrets, accessibility, typography and AI slop. Standard library Python, SARIF output, 71 self-verifying rules.">
+<meta name="description" content="docs-qa checks human-facing Markdown for broken structure, dead links, secrets, accessibility, typography and AI slop. Standard library Python, SARIF output, 72 self-verifying rules.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314161a'/%3E%3Cpath d='M8 22l5-12 5 8 6-13' stroke='%23e2543c' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -156,7 +156,7 @@ footer{border-top:1px solid var(--line); padding:2.5rem 0 3rem; color:var(--mute
       <div>
         <p class="eyebrow">Markdown quality gate</p>
         <h1 id="hero-title">Ship documents that survive a hostile read.</h1>
-        <p class="lede">docs-qa checks the mechanical things a reviewer should never have to find: broken structure, dead links, missing anchors, pasted keys, inaccessible images, typography drift, and the stock phrases that make prose read like it was generated. <strong>71 rules, one canary each, no dependencies.</strong></p>
+        <p class="lede">docs-qa checks the mechanical things a reviewer should never have to find: broken structure, dead links, missing anchors, pasted keys, inaccessible images, typography drift, and the stock phrases that make prose read like it was generated. <strong>72 rules, one canary each, no dependencies.</strong></p>
         <div class="actions">
           <a class="btn" href="#install">Install</a>
           <a class="btn ghost" href="https://github.com/nyimbi/doc-qa">Source and rules</a>
@@ -176,14 +176,14 @@ docs/api.md:9:   <span class="warn">warning MD007 code block has no language</sp
 docs-qa: <span class="err">2 errors</span>, <span class="warn">2 warnings</span>, 42 files in 0.31s
 
 <span class="cmd">$ docs-qa --canary</span>
-canary: <span class="ok">71/71 rules caught a planted defect</span>
+canary: <span class="ok">72/72 rules caught a planted defect</span>
 clean document produced none</pre>
       </div>
     </section>
   </div>
 
   <div class="proof" aria-label="Properties">
-    <div><b>71</b><span>rules, each with a canary</span></div>
+    <div><b>72</b><span>rules, each with a canary</span></div>
     <div><b>0</b><span>runtime dependencies</span></div>
     <div><b>3.11+</b><span>standard library Python</span></div>
     <div><b>SARIF</b><span>JSON, GitHub annotations</span></div>
@@ -222,7 +222,7 @@ unclosed
           <ul class="findings" id="findings" aria-live="polite"></ul>
         </div>
       </div>
-      <p class="demo-note" id="demo-note">This demo implements a readable subset: typography, fences, heading order, tables, links, secrets and slop. The real gate parses each document and runs all 71 rules, with line-exact positions from a parsed document model.</p>
+      <p class="demo-note" id="demo-note">This demo implements a readable subset: typography, fences, heading order, tables, links, secrets and slop. The real gate parses each document and runs all 72 rules, with line-exact positions from a parsed document model.</p>
     </section>
 
     <section id="rules" aria-labelledby="rules-title">
@@ -238,7 +238,7 @@ unclosed
         <button class="chip" type="button" data-filter="error" aria-pressed="false">errors</button>
         <button class="chip" type="button" data-filter="warning" aria-pressed="false">warnings</button>
         <button class="chip" type="button" data-filter="fixable" aria-pressed="false">fixable</button>
-        <span class="count" id="rule-count">71 rules</span>
+        <span class="count" id="rule-count">72 rules</span>
       </div>
       <div class="table-wrap" style="max-height:70vh">
         <table class="rules">
@@ -314,6 +314,7 @@ unclosed
 <tr data-severity="warning" data-fixable="no"><td><code>SLOP017</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>nominalisation density</td></tr>
 <tr data-severity="warning" data-fixable="no"><td><code>SLOP018</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>long sentences</td></tr>
 <tr data-severity="warning" data-fixable="no"><td><code>SLOP019</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>repeated phrase</td></tr>
+<tr data-severity="warning" data-fixable="no"><td><code>SLOP020</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>inflating participle clause</td></tr>
 <tr data-severity="warning" data-fixable="no"><td><code>SLOP014</code></td><td><span class="sev warning">warning</span></td><td class="fix"></td><td>document slop density</td></tr>
           </tbody>
         </table>
@@ -370,7 +371,7 @@ docs-qa --canary</pre>
         </article>
         <article class="step">
           <h3>Judge with a registry</h3>
-          <p>71 rules carry an id, severity, tags and a fixable flag. Config changes severity, never silently. Ignores carry a reason and an expiry date.</p>
+          <p>72 rules carry an id, severity, tags and a fixable flag. Config changes severity, never silently. Ignores carry a reason and an expiry date.</p>
         </article>
         <article class="step">
           <h3>Prove the gate</h3>
@@ -446,7 +447,7 @@ docs-qa --root . --format github</pre>
 
 <footer>
   <div class="wrap foot">
-    <span>docs-qa 2.7.1. MIT licensed. Written in standard library Python.</span>
+    <span>docs-qa 2.8.0. MIT licensed. Written in standard library Python.</span>
     <nav aria-label="Footer">
       <a href="https://github.com/nyimbi/doc-qa">github</a>
       <a href="https://github.com/nyimbi/doc-qa/blob/main/README.md">readme</a>

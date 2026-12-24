@@ -248,6 +248,86 @@ class RewriteSlopTest(unittest.TestCase):
 		self.assertEqual(once, twice)
 
 
+class RemovalSafetyTest(unittest.TestCase):
+	def fixed(self, line, **kw):
+		tmp = tempfile.mkdtemp(prefix="docs-qa-safe-")
+		self.addCleanup(shutil.rmtree, tmp, True)
+		root = Path(tmp)
+		body = f"# T\n\n{line}\n"
+		write(root, "a.md", body)
+		text, _ = dq.fix_text(dq.parse_document(root / "a.md", root, body), **kw)
+		return text[len("# T\n"):].strip()
+
+	def test_artifact_removal_never_drops_content(self):
+		cases = {
+			"Certainly! The server listens on port 8080.": "The server listens on port 8080.",
+			"The build passed. I hope this helps!": "The build passed.",
+			"- Great question! The cache is warm.": "- The cache is warm.",
+			"Without further ado, the results follow.": "The results follow.",
+			"I hope this helps.": "",
+			"Let me know if you have any questions.": "",
+		}
+		for before, after in cases.items():
+			self.assertEqual(self.fixed(before), after, before)
+
+	def test_sentences_that_carry_meaning_survive(self):
+		for line in [
+			"Great question is the title of chapter two.",
+			"Let me know if you need the key; it is in the vault.",
+			"Let me know if you do not receive the invoice by Friday.",
+			'The bot replies "Certainly! Here you go." to every ticket.',
+			"Run `echo certainly!` to test it.",
+			"> Certainly! That is what the model said.",
+		]:
+			self.assertEqual(self.fixed(line), line)
+
+	def test_filler_removal_keeps_capitals(self):
+		self.assertEqual(self.fixed("It should be noted that the cache is warm."), "The cache is warm.")
+		self.assertEqual(self.fixed("It is important to note that The API fails."), "The API fails.")
+		self.assertEqual(self.fixed("It is worth noting that iOS differs."), "iOS differs.")
+
+	def test_serves_as_only_before_an_article(self):
+		self.assertEqual(self.fixed("It serves as a proxy."), "It is a proxy.")
+		for line in ["The node serves as many as 40 clients.", "As it stands as of today, nothing changed."]:
+			self.assertEqual(self.fixed(line), line)
+
+	def test_rewrite_leaves_technical_words_names_and_structure(self):
+		for line in [
+			"Run the test harness before you elevate privileges.",
+			"Join the two names with an underscore.",
+			"The pivotal-axis table is cached by Vibrant Labs.",
+			"We hired Nestled Ltd and the World-class Team.",
+			"| Harness | Cutting-edge |",
+			"## A groundbreaking year",
+		]:
+			self.assertEqual(self.fixed(line, rewrite_slop=True), line)
+
+
+class SlopSignalTest(unittest.TestCase):
+	def rules(self, body):
+		with tempfile.TemporaryDirectory() as tmp:
+			write(Path(tmp), "a.md", body)
+			return [f.rule for f in check(Path(tmp), "a.md")]
+
+	def test_inflating_participle(self):
+		self.assertIn("SLOP020", self.rules("# T\n\nThe port opened in 1990, highlighting its role.\n"))
+		self.assertNotIn("SLOP020", self.rules("# T\n\nIt returns a handle, allowing you to cancel.\n"))
+
+	def test_underscore_as_a_character_is_not_a_stock_word(self):
+		self.assertNotIn("SLOP010", self.rules("# T\n\nNames start with an underscore in this module.\n"))
+		self.assertIn("SLOP010", self.rules("# T\n\nThe results underscore the need.\n"))
+
+	def test_link_markup_is_not_prose(self):
+		body = ('# T\n\nRead <a href="g.md" class="external-link" target="_blank">the guide</a> first.\n\n'
+			"Then read [it](g.md){.external-link target=_blank} again.\n")
+		tmp = Path(tempfile.mkdtemp(prefix="docs-qa-markup-"))
+		self.addCleanup(shutil.rmtree, tmp, True)
+		write(tmp, "a.md", body)
+		sentences = " ".join(s for _, s in dq._sentences(dq.parse_document(tmp / "a.md", tmp, body)))
+		self.assertIn("the guide", sentences)
+		self.assertNotIn("external", sentences)
+
+
 class CarrierTest(unittest.TestCase):
 	def test_tag_and_bidi_are_findings(self):
 		with tempfile.TemporaryDirectory() as tmp:

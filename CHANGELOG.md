@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.8.0
+
+Removal no longer damages text, and detection has fewer false positives.
+
+Fixed:
+
+- `--fix` deleted any short line that began with a chatbot phrase, including `Certainly! The server listens on port 8080.` It now removes only the artifact sentence.
+- `--fix` left a lowercase sentence after dropping `it should be noted that`.
+- `--fix` turned `serves as many as 40` into `is many as 40`.
+- `--rewrite-slop` changed technical terms and names (`test harness` to `test use`, `underscore` to `stress`). The table now holds marketing words only and skips headings, tables, compounds and capitalised names.
+- `underscore` as a character, link attribute lists and HTML tags no longer count as slop.
+
+Added:
+
+- `SLOP020`, inflating participle clause.
+- A guard that discards any automatic edit which changes a code span, URL, number, quoted string or negation.
+- `stark reminder`, `poignant reminder` and `powerful reminder` as warnings.
+
 ## 2.7.1
 
 The reader test applied to the research report itself.

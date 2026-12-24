@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import fnmatch
 import hashlib
 import json
@@ -51,7 +52,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.7.1"
+VERSION = "2.8.0"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
@@ -531,7 +532,8 @@ def _markers(doc: Doc, extra: list[str]) -> list[dict]:
 		row = data[i]
 		row["strong"] = [m.group(0) for m in STRONG_RE.finditer(lower)]
 		row["strong"] += [m.group(0) for m in extra_re.finditer(lower)]
-		row["ambiguous"] = [m.group(0) for m in AMBIG_RE.finditer(lower)]
+		row["ambiguous"] = [m.group(0) for m in AMBIG_RE.finditer(lower)
+			if m.group(0) != "underscore" or UNDERSCORE_VERB.match(lower, m.end())]
 		row["filler"] = [m.group(0) for m in FILLER_RE.finditer(lower)]
 		row["chatbot"] = [m.group(0) for m in CHATBOT_RE.finditer(lower)]
 		row["vague"] = bool(VAGUE.search(lower)) and not re.search(r"\]\(|\bsrc-|\bF[-\w]*\d|\[\d+\]", line)
@@ -778,6 +780,7 @@ AMBIGUOUS = [
 	"the bottom line", "unlock the", "empower", "serves as", "stands as",
 	"dive into", "harness", "myriad", "plethora", "realm", "cornerstone",
 	"streamline", "elevate", "navigate", "paradigm shift",
+	"stark reminder", "poignant reminder", "powerful reminder",
 ]
 FILLER = [
 	"it is important to note", "in order to", "due to the fact that",
@@ -798,6 +801,13 @@ def _extra_re(extra: tuple[str, ...]) -> re.Pattern:
 	return _alternation(extra)
 
 
+# "underscore" is also the character, so it counts only where it reads as a verb.
+UNDERSCORE_VERB = re.compile(r"[sd]? (?:the|a|an|its|their|his|her|our|that|how|why)\b")
+# A participle tacked on after a comma to say why a fact matters. "allowing" and "making" are left
+# out on purpose: people use them often.
+INFLATING = re.compile(
+	r",\s+(?:\w+ly\s+)?(?:highlighting|underscoring|underlining|emphasi[sz]ing|reflecting|showcasing"
+	r"|fostering|ensuring|cementing|solidifying|reinforcing|signall?ing|marking|paving|symboli[sz]ing)\b")
 STRONG_RE = _alternation(tuple(STRONG_SLOP))
 AMBIG_RE = _alternation(tuple(AMBIGUOUS))
 FILLER_RE = _alternation(tuple(FILLER))
@@ -1257,6 +1267,7 @@ def _sentences(doc: Doc) -> list[tuple[int, str]]:
 		if line.lstrip().startswith(("|", "#")):
 			continue
 		text = re.sub(r"!?\[[^\]]*\]\([^)]*\)", " ", visible(line))
+		text = re.sub(r"\{[^{}\n]*\}|</?[a-zA-Z][^<>\n]*>", " ", text)  # attribute lists, HTML tags
 		text = re.sub(r"[*_`#>]", "", text)
 		for sentence in re.split(r"(?<=[.!?])\s+", text):
 			if len(sentence.split()) >= 4:
@@ -1439,6 +1450,15 @@ def r_slop019(doc: Doc, ctx) -> list[Finding]:
 			return [emit(doc, "SLOP019", lines[0],
 				f"phrase '{' '.join(gram)}' repeated {len(lines)} times")]
 	return []
+
+
+@rule("SLOP020", "warning", "inflating participle clause",
+	"# T\n\nThe port opened in 1990, highlighting its role.\n")
+def r_slop020(doc: Doc, ctx) -> list[Finding]:
+	return [emit(doc, "SLOP020", i + 1,
+		f"clause '{match.group(0).lstrip(', ')}' comments on the fact; cut it or state the claim")
+		for i, line in enumerate(doc.lines) if doc.prose(i)
+		for match in INFLATING.finditer(slop_view(line))]
 
 
 def _worst_paragraph(doc: Doc, extra: list[str]) -> tuple[int, float] | None:
@@ -2077,21 +2097,21 @@ FILLER_FIX = [
 	(r"\bat this point in time\b", "now"),
 	(r"\bin the event that\b", "if"),
 	(r"\bit should be noted that\s*", ""),
-	(r"\bit is important to note that\s*", "Note that "),
-	(r"\bit should be noted that\s*", "Note that "),
-	(r"\bit is worth noting that\s*", "Note that "),
+	(r"\bit is important to note that\s*", ""),
+	(r"\bit is worth noting that\s*", ""),
 	(r"\bat the end of the day,\s*", "In the end, "),
 	(r"\ba myriad of\b", "many"),
 	(r"\ba plethora of\b", "many"),
 	(r"\bhas the ability to\b", "can"),
 ]
 SLOP_FIX = [
-	(r"\bserves as\b", "is"),
-	(r"\bstands as\b", "is"),
+	(r"\bserves as(?= (?:a|an|the)\b)", "is"),
+	(r"\bstands as(?= (?:a|an|the)\b)", "is"),
 	(r"\bin the heart of\b", "in"),
 	(r"\ba testament to\b", "evidence of"),
 ]
-# Applied only with --rewrite-slop: a neutral word for a marketing one, still a change of voice.
+# Applied only with --rewrite-slop. Marketing words with no literal or technical sense only:
+# "harness", "underscore" or "elevate" are somebody's real term, and swapping them changes meaning.
 SLOP_REWRITE = [
 	(r"\bworld-class\b", "excellent"),
 	(r"\bbest-in-class\b", "leading"),
@@ -2102,35 +2122,66 @@ SLOP_REWRITE = [
 	(r"\bgame-changing\b", "significant"),
 	(r"\bboasts\b", "has"),
 	(r"\bnestled\b", "located"),
-	(r"\brenowned\b", "known"),
 	(r"\bdelve into\b", "examine"),
-	(r"\bdive into\b", "examine"),
 	(r"\bever-evolving\b", "changing"),
 	(r"\bfast-paced world\b", "world"),
 	(r"\bin today's world\b", "today"),
 	(r"\bunlock the potential\b", "make the most"),
 	(r"\bnavigate the complexities\b", "handle"),
-	(r"\ba myriad of\b", "many"),
-	(r"\ba plethora of\b", "many"),
-	(r"\bparadigm shift\b", "change"),
 	(r"\bsupercharge\b", "speed up"),
 	(r"\bunleash\b", "release"),
-	(r"\bstreamline\b", "simplify"),
-	(r"\belevate\b", "improve"),
-	(r"\bharness\b", "use"),
-	(r"\bpivotal\b", "important"),
-	(r"\bcrucial\b", "important"),
-	(r"\bseamless\b", "smooth"),
-	(r"\bvibrant\b", "lively"),
-	(r"\bprofound\b", "deep"),
-	(r"\bholistic\b", "complete"),
-	(r"\bfostering\b", "building"),
-	(r"\bshowcase\b", "show"),
-	(r"\bunderscore\b", "stress"),
-	(r"\bat its core\b", "in essence"),
-	(r"\bthe real question\b", "the question"),
 ]
 
+# Whole chatbot sentences and interjections. Anything that carries content is left for a person.
+CHAT_ARTIFACT = re.compile(
+	r"(?:(?:great question|of course|certainly|absolutely)!"
+	r"|you're absolutely right[.!]"
+	r"|i hope this helps(?: you)?[.!]"
+	r"|let me know if you(?:(?:'d| would) like [^.;:!?]*"
+	r"| have (?:any )?(?:(?:other|more|further) )?questions"
+	r"| need (?:any )?(?:further|more|additional) (?:help|assistance|information|details))[.!?]"
+	r"|would you like me to [^.;:!?]*\?"
+	r"|(?:let's|let us) dive in[.!:]"
+	r"|without further ado[,.:])"
+	r"(?=\s|$)[ \t]*", re.I)
+SENTENCE_START = re.compile(r"(?:^\s*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?[*_]{0,2}|[.!?:]\s+)$")
+PLAIN_WORD = re.compile(r"[a-z][a-z']*(?=[\s,.;:!?]|$)")
+
+
+def _capitalise_first(text: str) -> str:
+	"""Capitalise an ordinary lowercase word; leave identifiers such as iOS or npm_config alone."""
+	return text[:1].upper() + text[1:] if PLAIN_WORD.match(text) else text
+
+
+def _strip_artifacts(line: str) -> str:
+	if line.lstrip().startswith((">", "#", "|")):
+		return line
+	pos = 0
+	while True:
+		match = CHAT_ARTIFACT.search(line, pos)
+		if not match:
+			return line
+		start = match.start()
+		protected = any(m.start() <= start < m.end()
+			for pattern in (CODE_SPAN, QUOTED) for m in pattern.finditer(line))
+		if protected or not SENTENCE_START.search(line[:start]):
+			pos = match.end()
+			continue
+		line = line[:start] + _capitalise_first(line[match.end():])
+		pos = start
+
+
+# What an automatic edit must never change.
+PROTECTED = re.compile(
+	r"`[^`]*`|https?://[^\s)>\]]+[^\s)>\].,;:]|\"[^\"\n]*\"|\d+(?:[.,]\d+)*"
+	r"|\b(?:not|no|never|none|nothing|without|cannot|nor)\b|n't\b", re.I)
+
+
+def _protected_tokens(line: str) -> Counter:
+	for char, straight in QUOTES.items():
+		line = line.replace(char, straight)
+	line = re.sub(r"without further ado", "", line, flags=re.I)  # an announcement, not a negation
+	return Counter(token.lower() for token in PROTECTED.findall(line))
 
 
 def _map_outside_code(line: str, fn) -> str:
@@ -2143,13 +2194,28 @@ def _map_outside_code(line: str, fn) -> str:
 	return "".join(parts)
 
 
-def _replace_keep_case(pattern: str, replacement: str, text: str) -> str:
-	def sub(match):
-		value = replacement
-		if match.group(0)[:1].isupper() and value:
-			value = value[:1].upper() + value[1:]
-		return value
-	return re.sub(pattern, sub, text, flags=re.I)
+def _replace_keep_case(pattern: str, replacement: str, text: str, words: bool = False) -> str:
+	"""Replace, keeping the sentence's capital. words=True also spares names and compounds."""
+	out, pos, capitalise = [], 0, False
+	for match in re.finditer(pattern, text, re.I):
+		chunk = text[pos:match.start()]
+		out.append(_capitalise_first(chunk) if capitalise else chunk)
+		pos, capitalise = match.end(), False
+		found = match.group(0)
+		at_start = bool(SENTENCE_START.search(text[:match.start()]))
+		if words and (text[:match.start()].endswith("-") or text[match.end():].startswith("-")
+				or (found[:1].isupper() and not at_start)):
+			out.append(found)
+		elif not replacement:
+			capitalise = found[:1].isupper()
+			out.append("")
+		elif found[:1].isupper():
+			out.append(replacement[:1].upper() + replacement[1:])
+		else:
+			out.append(replacement)
+	rest = text[pos:]
+	out.append(_capitalise_first(rest) if capitalise else rest)
+	return "".join(out)
 
 
 ARTICLE = re.compile(r"\b([Aa]) ((?!one\b|once\b|eu)[aeioAEIO][A-Za-z'-]*)")
@@ -2177,20 +2243,21 @@ def fix_text(doc: Doc, prose: bool = True, carriers: bool = True, metadata: bool
 			lines.append(line)
 			continue
 
+		words_only = rewrite_slop and not original.lstrip().startswith((">", "#", "|"))
+
 		def transform(text: str) -> str:
-			nonlocal changes
-			before = text
 			for char, straight in QUOTES.items():
 				text = text.replace(char, straight)
 			for char, _ in UNUSUAL_SPACE.items():
 				text = text.replace(chr(char), " ")
 			for pattern, replacement in FILLER_FIX + SLOP_FIX:
 				text = _replace_keep_case(pattern, replacement, text)
-			if rewrite_slop:
+			if words_only:
 				def outside_quotes(chunk: str) -> str:
+					rewritten = chunk
 					for pattern, replacement in SLOP_REWRITE:
-						chunk = _replace_keep_case(pattern, replacement, chunk)
-					return _fix_articles(chunk)
+						rewritten = _replace_keep_case(pattern, replacement, rewritten, words=True)
+					return _fix_articles(rewritten) if rewritten != chunk else chunk
 				parts, pos = [], 0
 				for quoted in QUOTED.finditer(text):
 					parts.append(outside_quotes(text[pos:quoted.start()]))
@@ -2198,22 +2265,21 @@ def fix_text(doc: Doc, prose: bool = True, carriers: bool = True, metadata: bool
 					pos = quoted.end()
 				parts.append(outside_quotes(text[pos:]))
 				text = "".join(parts)
-			if text != before:
-				changes += 1
 			return text
 
 		if rewrite_slop and original.lstrip().startswith(">"):
 			lines.append(line)
 			continue
-		line = _map_outside_code(line, transform)
-		hard_break = line.endswith("  ") and not line.endswith("   ")
-		if not hard_break:
-			line = line.rstrip()
-		lowered = line.strip().lower()
-		if len(line) <= 140 and any(lowered.startswith(phrase) for phrase in CHATBOT):
-			changes += 1
+		edited = _strip_artifacts(_map_outside_code(line, transform))
+		if not (edited.endswith("  ") and not edited.endswith("   ")):
+			edited = edited.rstrip()
+		if edited != line.rstrip() and _protected_tokens(edited) != _protected_tokens(line):
+			edited = line.rstrip()
+		if edited != line:
+			changes += line == original
+		if line.strip() and re.fullmatch(r"\s*(?:[-*+]|\d+[.)])?\s*", edited) and edited != line.rstrip():
 			continue
-		lines.append(line)
+		lines.append(edited)
 
 	collapsed: list[str] = []
 	blank_run = 0

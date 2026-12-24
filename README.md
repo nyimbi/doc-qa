@@ -152,6 +152,7 @@ docs-qa: 1 errors, 1 warnings, 42 files in 0.31s
 | `SLOP017` | warning |  | nominalisation density |
 | `SLOP018` | warning |  | long sentences |
 | `SLOP019` | warning |  | repeated phrase |
+| `SLOP020` | warning |  | inflating participle clause |
 | `SLOP014` | warning |  | document slop density |
 
 ### Slop policy
@@ -159,7 +160,7 @@ docs-qa: 1 errors, 1 warnings, 42 files in 0.31s
 Slop is split by how confidently it can be judged, because a false positive costs more than a missed phrase.
 
 - Errors: chatbot artifacts, filler (`in order to`, `due to the fact that`), generic closings, the `not only ... but` frame, the `not just X, it is Y` frame, and marketing superlatives such as `world-class`.
-- Warnings: words that are slop in an abstract sentence and the domain's own term in a technical one, such as `landscape`, `leverage`, `underscore`, `showcase`, `pivotal`, `holistic` and `seamless`.
+- Warnings: words that are slop in an abstract sentence and the domain's own term in a technical one, such as `landscape`, `leverage`, `underscore` (as a verb only), `showcase`, `pivotal`, `holistic` and `seamless`.
 - Quoted text and code are skipped. A document may discuss `"world-class"` without failing.
 - `--strict` promotes the warning class for a repository that wants zero tolerance.
 - `--fix` removes what can be removed without changing meaning; the rest stays a finding.
@@ -171,9 +172,9 @@ The rule of thumb: a phrase a reader could delete without losing information is 
 Removal is tiered by what can be done without guessing.
 
 1. Carriers and metadata: `--fix`, `--strip-watermarks` and `--strip-metadata` remove invisible characters, tag characters, bidi controls, unusual spaces and tool metadata. This is mechanical and changes no visible glyph, except that emoji joiners and the emoji variation selector are kept.
-2. Filler and artifacts: `--fix` rewrites grammar-safe filler (`in order to` to `to`, `it is important to note that` to `Note that`, `a myriad of` to `many`) and deletes lines that are only a chatbot artifact.
-3. Stock words: `--rewrite-slop` applies a neutral table (`world-class` to `excellent`, `pivotal` to `important`, `delve into` to `examine`, `a testament to` to `evidence of`). It changes voice, so use `--diff` and read the result. Quoted text, blockquotes and code are left alone, and articles are corrected (`a excellent` becomes `an excellent`).
-4. Structure and density: `SLOP011` to `SLOP014` point at repeated openings, formulaic headings, vague attribution and slop density. These are not rewritten. Deleting sentences automatically is how a rewrite loses meaning; a person edits them.
+2. Filler and artifacts: `--fix` rewrites grammar-safe filler (`in order to` to `to`, `a myriad of` to `many`, `serves as a` to `is a`), drops `it is important to note that`, and removes whole chatbot sentences such as `I hope this helps.`, keeping the rest of the line. An edit that would change a code span, URL, number, quoted string or negation is discarded.
+3. Stock words: `--rewrite-slop` applies a neutral table (`world-class` to `excellent`, `delve into` to `examine`, `boasts` to `has`). It covers marketing words only, because `harness` or `underscore` may be a real term. It changes voice, so use `--diff` and read the result. Quoted text, blockquotes, code, headings, tables, hyphenated compounds and capitalised names are left alone, and articles are corrected (`a excellent` becomes `an excellent`).
+4. Structure and density: `SLOP011` to `SLOP014` point at repeated openings, formulaic headings, vague attribution and slop density. `SLOP020` points at a participle clause tacked on to say why a fact matters (`, highlighting ...`). None of these is rewritten. Deleting sentences automatically is how a rewrite loses meaning; a person edits them.
 5. Statistical watermarks: not removable locally, by design.
 
 The gate never sends text to a model, so every rewrite is deterministic and reviewable. If a model rewrites outside the gate, run docs-qa on the result and it will show whether the markers came back.
@@ -200,7 +201,7 @@ python3 bench/calibrate.py corpus.jsonl --json
 
 [bench/README.md](bench/README.md) lists the corpora, licences and formats. The closest slop-specific resources are Bench Labs SlopFinder, which collects human votes on perceived slop, and Shaib et al., whose expert span annotations are not released yet. HC3, CHEAT, M4, RAID, TuringBench and the Russell news corpus label authorship, so they are proxies: a rule that separates model output from human text may be measuring register rather than slop.
 
-Measured on SlopBench (1,895 AI documents and 87 public-domain human controls at 120 words or more): `SLOP001` reached precision 1.0 at recall 0.038, `SLOP010` precision 0.997 at recall 0.160, and density at the default threshold precision 1.0 at recall 0.013, with no human control flagged. On 300 AP news documents from the Russell corpus, `SLOP001` reached precision 0.89 at recall 0.28. On 279 SlopFinder votes, density reached a best F1 of 0.465. The tables, commands and caveats are in [bench/RESULTS.md](bench/RESULTS.md). None is an editor-judged documentation set. The default density threshold is resolved at 8 for the 2.x line, with the decision and re-open trigger in [bench/RESULTS.md](bench/RESULTS.md).
+Measured on SlopBench (1,895 AI documents and 87 public-domain human controls at 120 words or more): `SLOP001` flagged 3.8% of AI documents and no human control, `SLOP010` 16% and 1.1%, `SLOP020` 7% and none. That set is 96% AI, so its precision figures sit near the base rate and the false-positive rate is the number to read. On 300 AP news documents from the Russell corpus, `SLOP001` reached precision 0.89 at recall 0.28. On 279 SlopFinder votes, density reached a best F1 of 0.465. The tables, commands and caveats are in [bench/RESULTS.md](bench/RESULTS.md). None is an editor-judged documentation set. The default density threshold is resolved at 8 for the 2.x line, with the decision and re-open trigger in [bench/RESULTS.md](bench/RESULTS.md).
 
 ### Slop density and structure
 
@@ -382,7 +383,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.7.1
+- uses: nyimbi/doc-qa@v2.8.0
   with:
     root: .
     format: github
