@@ -205,8 +205,10 @@ def check_project_terms(project: Project) -> list:
 			headed = "\n".join("# " + heading.title for heading in doc.headings if heading.line <= start)
 			for offset, line in enumerate(lines):
 				view = dq.prose_only(line)
+				wraps = offset + 1 < len(lines) and lines[offset + 1].lstrip()[:1].isupper()
 				found = [match.group(1) for match in NAMED.finditer(view)
-					if not CALENDAR & set(match.group(1).split())]
+					if not CALENDAR & set(match.group(1).split())
+					and not (wraps and match.end() == len(view.rstrip()))]
 				found += [term for term in configured if re.search(rf"\b{re.escape(term)}s?\b", view, re.I)]
 				for term in found:
 					low = term.lower()

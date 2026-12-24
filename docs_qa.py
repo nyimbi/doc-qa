@@ -205,9 +205,14 @@ def prose_only(line: str) -> str:
 QUOTED = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d")
 
 
+# Where a link goes is not something the author wrote as prose.
+DESTINATION = re.compile(r"(?<=\])\((?:[^()\s]|\([^()\s]*\))*(?:\s+\"[^\"]*\")?\)|^\s*\[[^\]]+\]:\s*\S+"
+	r"|\b(?:href|src)=\"[^\"]*\"|\bhttps?://[^\s)>\]\"]+")
+
+
 def _slop_view(line: str) -> str:
-	"""Prose with code and quoted material removed: a document may discuss a slop phrase."""
-	return QUOTED.sub(" ", prose_only(line)).lower()
+	"""Prose with code, link destinations and quoted material removed: a document may discuss a slop phrase."""
+	return QUOTED.sub(" ", MARKUP.sub("", DESTINATION.sub(" ", visible(line)))).lower()
 
 
 @lru_cache(maxsize=2048)

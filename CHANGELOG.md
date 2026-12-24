@@ -11,6 +11,7 @@ Added:
 - `learn-edits` mines what people removed from agent drafts.
 - Error strings in JavaScript, Go, Rust, Java, shell, Ruby and more; the `pr` command and the Action's `pr-body` input.
 - `label --rater` records who judged each finding.
+- `bench/labels/`: 97 model-judged findings on public documentation.
 
 Changed:
 
@@ -20,6 +21,8 @@ Changed:
 
 Fixed:
 
+- The word rules no longer read link destinations and bare URLs as prose.
+- `TERM002` no longer reports the first half of a name that wraps across lines.
 - A `pyproject.toml` without a `[tool.docs-qa]` table no longer hides `.docs-qa.toml`.
 - `GLOSS001` counted no word that ended a sentence.
 

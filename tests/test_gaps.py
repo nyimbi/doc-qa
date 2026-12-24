@@ -269,5 +269,21 @@ class OtherSurfaces(Base):
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class LinkTargets(Base):
+	def test_a_link_destination_is_not_prose(self):
+		self.write("README.md", "# T\n\nSee [the guide](docs/latest/always.md#in-order-to) and https://x.org/latest/all.\n")
+		self.assertEqual(self.messages("TIME001", "--check", "expiry"), "")
+		self.assertEqual(self.messages("CLAIM002", "--check", "absolutes"), "")
+		self.assertNotIn("SLOP007", self.rules())
+
+	def test_the_link_text_is_still_prose(self):
+		self.write("README.md", "# T\n\nSee [the latest guide](guide.md).\n")
+		self.assertIn("TIME001", self.rules("--check", "expiry"))
+
+	def test_a_name_that_wraps_is_not_cut_in_half(self):
+		self.write("README.md", "# T\n\nOpen it from the Ruff Language\nServer menu.\n")
+		self.assertEqual(self.messages("TERM002", "--check", "terms"), "")
+
+
 if __name__ == "__main__":
 	unittest.main()
