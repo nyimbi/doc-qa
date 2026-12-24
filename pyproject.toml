@@ -28,4 +28,5 @@ docs-qa = "docs_qa:main"
 
 [tool.setuptools]
 py-modules = ["docs_qa", "confusables"]
+packages = ["docsqa_ext"]
 

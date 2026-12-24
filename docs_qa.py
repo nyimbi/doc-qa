@@ -40,6 +40,9 @@ try:
 except ImportError:  # pragma: no cover - single-file use without the data module
 	CONFUSABLES = {}
 
+if __name__ == "__main__":
+	sys.modules.setdefault("docs_qa", sys.modules[__name__])  # optional features import this module
+
 try:
 	import tomllib
 except ModuleNotFoundError:  # pragma: no cover
@@ -1587,9 +1590,18 @@ class Config:
 	allow_hosts: set[str] = field(default_factory=set)
 	check_ignores: bool = False
 	warnings: list[str] = field(default_factory=list)
+	raw: dict = field(default_factory=dict)
 
 
-CONFIG_KEYS = {"exclude", "ignore", "strict", "rules", "slop", "baseline", "links"}
+CONFIG_KEYS = {"exclude", "ignore", "strict", "rules", "slop", "baseline", "links",
+	# optional features
+	"enable", "examples", "cli", "refs", "values", "versions", "stale", "absolutes", "types", "glossary",
+	"cost", "redundancy", "terms", "voice", "reader", "surfaces"}
+# Rule ids owned by optional checks; an ignore for one is not "unused" when its check is off.
+OPTIONAL_PREFIXES = ("EX0", "CLI0", "REF0", "NUM0", "VER0", "STALE0", "CONF0", "QUOTE0", "TIME0", "CLAIM002",
+	"TYPE0", "ANS0", "TERM0", "GLOSS0", "DUP0", "NAV0", "COST0", "VOICE0")
+# Tools run as `docs-qa NAME ...`; a directory with one of these names is checked as `./NAME`.
+TOOL_NAMES = ("verify", "rewrite", "reader", "learn-voice", "learn-edits", "label", "precision", "mcp", "lsp", "hook")
 
 
 def load_config(root: Path, explicit: Path | None) -> tuple[Config, Path | None]:
@@ -1610,6 +1622,7 @@ def load_config(root: Path, explicit: Path | None) -> tuple[Config, Path | None]
 		raise SystemExit(f"docs-qa: cannot read {path}: {exc}")
 	if path.name == "pyproject.toml":
 		raw = (raw.get("tool") or {}).get("docs-qa") or (raw.get("tool") or {}).get("docs_qa") or {}
+	cfg.raw = raw
 	for key in raw:
 		if key not in CONFIG_KEYS:
 			cfg.warnings.append(f"{path}: unknown config key '{key}' ignored")
@@ -1893,7 +1906,7 @@ def check_doc(doc: Doc, ctx: Context) -> list[Finding]:
 			if directive.until is not None and directive.until < TODAY:
 				continue
 			where = "file" if directive.end >= len(doc.lines) and directive.start == 1 else "line"
-			if not directive.used:
+			if not directive.used and not any(name.startswith(OPTIONAL_PREFIXES) for name in directive.rules):
 				out.append(Finding("warning", "IG002", doc.path, directive.line,
 								   f"ignore directive for {', '.join(directive.rules)} matched nothing"))
 			if where == "file" and not directive.reason:
@@ -2614,10 +2627,23 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--explain", metavar="RULE", help="describe one rule, with its canary")
 	parser.add_argument("--version", action="version", version=f"docs-qa {VERSION}")
 	parser.add_argument("--canary", action="store_true", help="prove every rule catches a planted defect")
+	parser.add_argument("--check", metavar="NAMES", help="also run these optional checks (comma separated)")
+	parser.add_argument("--allow-exec", action="store_true", help="let checks run commands from this repository")
+	argv = sys.argv[1:] if argv is None else list(argv)
+	if argv and argv[0] in TOOL_NAMES:
+		import docsqa_ext.tools
+		return docsqa_ext.run_tool(argv[0], argv[1:])
 	args = parser.parse_args(argv)
 
 	if args.canary:
-		return canary()
+		status = canary()
+		import docsqa_ext
+		failures, count = docsqa_ext.canary()
+		for failure in failures:
+			print(f"  {failure}", file=sys.stderr)
+		if not failures:
+			print(f"canary: {count}/{count} optional rules caught a planted defect; clean fixtures produced none")
+		return 1 if failures else status
 	if args.list_rules:
 		return list_rules()
 	if args.explain:
@@ -2700,6 +2726,17 @@ def main(argv: list[str] | None = None) -> int:
 
 		findings, stats = run(root, files, cfg, args.links, args.refresh, args.timeout, args.rate,
 			args.max_links, jobs, assets=args.assets, review=args.slop_review)
+	if not args.stdin and (args.check or cfg.raw.get("enable")):
+		import docsqa_ext
+		try:
+			explicit, configured = docsqa_ext.enabled_names(cfg, args.check)
+			narrowed = files if args.paths or args.changed else None
+			project = docsqa_ext.Project(root, cfg, narrowed, args.allow_exec)
+			findings += docsqa_ext.apply_checks(project, explicit, configured)
+		except docsqa_ext.UsageError as exc:
+			print(f"docs-qa: {exc}", file=sys.stderr)
+			return 2
+		cfg.warnings += dict.fromkeys(project.warnings)
 	findings.extend(Finding("warning", "CFG001", config_path or root, 1, message) for message in cfg.warnings)
 	suppressed = 0
 	baseline_path = args.baseline or (Path(cfg.baseline) if cfg.baseline else None)
