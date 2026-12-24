@@ -14,21 +14,29 @@ from pathlib import Path
 import docs_qa as dq
 
 from . import Project, UsageError, check
+from .advice import ADVICE
 
 # --------------------------------------------------------------------------- 19. agent-ready findings
 
-# rule prefix -> (why it matters, example of a repair)
-ADVICE = {
-	"SLOP": ("Readers skip or distrust stock phrasing.", "'leverage the cache' -> 'use the cache'"),
-	"TY": ("Invisible or unusual characters break search and copying.", "Replace the character with its plain form."),
-	"LINK": ("A dead link strands the reader.", "Point at the file's current path."),
-	"REF": ("The reader will look for something that is not there.", "Name the current file or function."),
-	"NUM": ("A wrong figure is worse than none.", "Run the command and copy its output."),
-	"EX": ("A reader who copies this example gets an error.", "Fix the command or the shown output."),
-	"CLI": ("The command fails as written.", "Use a flag that `--help` lists."),
-	"CLAIM": ("A claim without support invites doubt.", "Link the measurement, or narrow the claim."),
-}
 PRESERVE = "Keep every number, link, code span, quotation, negation and condition."
+
+
+def span_of(finding, text: str) -> tuple[int, int]:
+	"""(start, end) of the offending text in its line, 0-based; the whole line when the finding is about all of it."""
+	low, after = text.lower(), max(0, finding.col - 1)
+	quoted = [a or b for a, b in re.findall(r"'([^']+)'|\"([^\"]+)\"", finding.message)]
+	# then words of the message that look like a name: a flag, path, key, version or acronym
+	named = [word.strip(".,:;()") for word in finding.message.split()]
+	named = [word for word in named if re.search(r"[-_./()\d]|^[A-Z]{2,}$", word) and len(word) > 1]
+	for candidate in [*quoted, *named]:
+		at = low.find(candidate.lower(), after)
+		at = at if at >= 0 else low.find(candidate.lower())
+		if at >= 0:
+			return at, at + len(candidate)
+	if finding.col > 1 and finding.col <= len(text):
+		word = re.match(r"\S*", text[after:]).group(0)
+		return after, after + max(1, len(word))
+	return len(text) - len(text.lstrip()), len(text.rstrip())
 
 
 def render_agent(findings: list, root: Path) -> str:
@@ -41,12 +49,13 @@ def render_agent(findings: list, root: Path) -> str:
 			except (OSError, UnicodeDecodeError):
 				lines[finding.path] = []
 		text = lines[finding.path][finding.line - 1] if 0 < finding.line <= len(lines[finding.path]) else ""
-		why, example = next((value for prefix, value in ADVICE.items() if finding.rule.startswith(prefix)),
-			("The document breaks a rule of this repository.", f"See docs-qa --explain {finding.rule}."))
-		must = sorted(dq._protected_tokens(text))
-		out.append({"file": dq.rel_path(finding.path, root), "line": finding.line, "column": finding.col,
-			"rule": finding.rule, "severity": finding.severity, "text": text, "problem": finding.message,
-			"why": why, "preserve": must, "instruction": PRESERVE, "example": example})
+		why, example = ADVICE.get(finding.rule, ("The document breaks a rule of this repository.",
+			f"See docs-qa --explain {finding.rule}."))
+		start, end = span_of(finding, text)
+		out.append({"file": dq.rel_path(finding.path, root), "line": finding.line, "column": start + 1,
+			"end_column": end + 1, "span": text[start:end], "rule": finding.rule, "severity": finding.severity,
+			"text": text, "problem": finding.message, "why": why, "preserve": sorted(dq._protected_tokens(text)),
+			"instruction": PRESERVE, "example": example})
 	return json.dumps(out, indent=2)
 
 
@@ -152,7 +161,10 @@ def verify_main(argv: list[str]) -> int:
 PROFILE = ".docs-qa-voice.json"
 # metric -> smallest spread treated as meaningful
 METRICS = {"sentence_words": 3.0, "paragraph_words": 15.0, "contractions": 5.0, "first_person": 6.0,
-	"second_person": 8.0, "passive": 5.0, "bold": 5.0, "semicolons": 3.0, "list_share": 0.12}
+	"second_person": 8.0, "passive": 5.0, "bold": 5.0, "semicolons": 3.0, "list_share": 0.12,
+	"sentence_variation": 0.08, "hedges": 5.0, "nominalisations": 10.0}
+# generic threshold rules, each replaced by the house figure when the profile has it
+REPLACES = {"SLOP015": "sentence_variation", "SLOP016": "hedges", "SLOP017": "nominalisations", "SLOP018": "sentence_words"}
 
 
 def measure(doc) -> dict[str, float] | None:
@@ -169,7 +181,11 @@ def measure(doc) -> dict[str, float] | None:
 	def rate(pattern: str, source: str = text) -> float:
 		return 1000 * len(re.findall(pattern, source, re.I)) / words
 
-	return {"sentence_words": words / max(1, len(sentences)), "paragraph_words": words / max(1, len(blocks)),
+	lengths = [len(sentence.split()) for sentence in sentences]
+	stats = dq._prose_stats(doc)
+	return {"sentence_variation": statistics.pstdev(lengths) / statistics.mean(lengths) if lengths else 0.0,
+		"hedges": 1000 * stats["hedges"] / words, "nominalisations": 1000 * stats["nominal"] / words,
+		"sentence_words": words / max(1, len(sentences)), "paragraph_words": words / max(1, len(blocks)),
 		"contractions": rate(r"\b\w+(?:n't|'re|'ve|'ll|'d|'m)\b|\bit's\b"), "first_person": rate(r"\b(?:we|our|I|my)\b"),
 		"second_person": rate(r"\b(?:you|your)\b"), "passive": rate(r"\b(?:is|are|was|were|be|been|being)\s+\w+ed\b"),
 		"bold": rate(r"\*\*[^*]+\*\*", " ".join(doc.lines)), "semicolons": rate(r";"),
@@ -193,9 +209,34 @@ def voice_departures(values: dict, profile: dict) -> list[str]:
 	far = []
 	for name, (middle, spread) in profile["metrics"].items():
 		if name in values and abs(values[name] - middle) / spread > 3:
-			far.append((abs(values[name] - middle) / spread, f"{name.replace('_', ' ')} {values[name]:.3g} (house {middle:.3g})"))
+			far.append((abs(values[name] - middle) / spread, name,
+				f"{name.replace('_', ' ')} {values[name]:.3g} (house {middle:.3g})"))
 	far.sort(reverse=True)
-	return [text for _, text in far] if len(far) >= 2 or (far and far[0][0] > 6) else []
+	# A replaced threshold has no other rule watching it, so one departure there is enough.
+	alone = far and (far[0][0] > 6 or any(name in REPLACES.values() for _, name, _ in far))
+	return [text for _, _, text in far] if len(far) >= 2 or alone else []
+
+
+def load_profile(project: Project) -> dict | None:
+	path = project.root / str(project.table("voice").get("profile", PROFILE))
+	if not path.is_file():
+		return None
+	try:
+		profile = json.loads(path.read_text(encoding="utf-8"))
+		profile["metrics"].items()
+	except (OSError, ValueError, KeyError, AttributeError):
+		raise UsageError(f"{path} is not a voice profile") from None
+	return profile
+
+
+def replace_thresholds(project: Project, findings: list) -> list:
+	"""Drop the generic threshold findings that the house voice now judges."""
+	profile = load_profile(project)
+	if profile is None:
+		return findings
+	gone = {rule for rule, metric in REPLACES.items() if metric in profile["metrics"]}
+	measured = {doc.path for doc in project.docs if measure(doc)}
+	return [finding for finding in findings if finding.rule not in gone or finding.path.resolve() not in measured]
 
 
 def _voice_fixture(sentence: str) -> dict:
@@ -207,15 +248,11 @@ def _voice_fixture(sentence: str) -> dict:
 	bad=_voice_fixture("You will find that we think you and your team should really see how we work with you every single day. "),
 	good=_voice_fixture("The job runs at night. "))
 def check_voice(project: Project) -> list:
-	path = project.root / str(project.table("voice").get("profile", PROFILE))
-	if not path.is_file():
-		project.warnings.append(f"check 'voice' found no {path.name}; make one with docs-qa learn-voice")
+	profile = load_profile(project)
+	if profile is None:
+		name = project.table("voice").get("profile", PROFILE)
+		project.warnings.append(f"check 'voice' found no {name}; make one with docs-qa learn-voice")
 		return []
-	try:
-		profile = json.loads(path.read_text(encoding="utf-8"))
-		profile["metrics"].items()
-	except (OSError, ValueError, KeyError, AttributeError):
-		raise UsageError(f"{path} is not a voice profile") from None
 	out = []
 	for doc in project.docs:
 		if project.targets is not None and doc.path not in project.targets:
@@ -285,7 +322,7 @@ def mine(log: str, minimum: int) -> list[tuple[str, int, int]]:
 		added.update(came)
 		commits.update(gone.keys())
 	found = [(phrase, count, added[phrase]) for phrase, count in removed.items()
-		if count >= minimum and commits[phrase] >= 2 and count >= 3 * (added[phrase] + 1)]
+		if count >= minimum and commits[phrase] >= 2 and (not added[phrase] or count >= 3 * (added[phrase] + 1))]
 	found.sort(key=lambda item: (-item[1], item[0]))
 	kept: list[tuple[str, int, int]] = []
 	for item in found:  # drop a fragment of a longer phrase removed as often
@@ -294,22 +331,55 @@ def mine(log: str, minimum: int) -> list[tuple[str, int, int]]:
 	return kept
 
 
+AGENT = r"(?im)^(?:co-authored-by:.*\b(?:claude|copilot|cursor|codex|devin|aider|gemini)\b|.*generated (?:with|by)\b.*)"
+
+
+def agent_drafts(log: str, agent: str) -> tuple[str, int]:
+	"""(the log keeping only removals of lines an agent commit added, agent commits seen).
+
+	`log` is oldest first, each commit NUL + message + SOH + patch.
+	"""
+	drafted: set[str] = set()
+	kept, agents = [], 0
+	for commit in log.split("\0"):
+		message, _, patch = commit.partition("\x01")
+		lines = patch.split("\n")
+		added = {line[1:].strip() for line in lines if line.startswith("+") and not line.startswith("+++")}
+		if re.search(agent, message):
+			agents += 1
+			drafted |= added - {""}
+			continue
+		kept.append("\n".join(line for line in lines
+			if not line.startswith("-") or line.startswith("---") or line[1:].strip() in drafted))
+	return "\0".join(kept), agents
+
+
 def learn_edits_main(argv: list[str]) -> int:
 	parser = argparse.ArgumentParser(prog="docs-qa learn-edits",
-		description="Propose slop phrases from what people removed from Markdown in git history.")
+		description="Propose slop phrases from what people removed from agent drafts in git history.")
 	parser.add_argument("--root", type=Path, default=Path.cwd())
 	parser.add_argument("--max-commits", type=int, default=500)
 	parser.add_argument("--min", type=int, default=3, help="times a phrase must have been removed")
 	parser.add_argument("--author", help="only commits by this author (for example, the human editor)")
+	parser.add_argument("--agent", default=AGENT, help="pattern in a commit message that marks an agent's draft")
+	parser.add_argument("--all-edits", action="store_true", help="mine every edit, whoever wrote the text")
 	args = parser.parse_args(argv)
 	command = ["git", "-C", str(args.root), "log", "-p", "--no-color", "--no-ext-diff", "--no-textconv",
-		"--unified=0", "--format=%x00%H", f"--max-count={args.max_commits}"]
+		"--unified=0", "--reverse", "--format=%x00%an%n%B%x01", f"--max-count={args.max_commits}"]
 	if args.author:
 		command.append(f"--author={args.author}")
 	result = subprocess.run([*command, "--", "*.md"], capture_output=True, text=True, errors="replace")
 	if result.returncode:
 		raise UsageError(f"git log failed: {result.stderr.strip()[:200]}")
-	found = mine(result.stdout, args.min)[:30]
+	log = result.stdout
+	if not args.all_edits:
+		drafts, agents = agent_drafts(log, args.agent)
+		if agents:
+			log = drafts
+			print(f"# only lines added by {agents} agent commits and later changed by someone else")
+		else:
+			print("# no agent commits found (see --agent); mining every edit")
+	found = mine(log, args.min)[:30]
 	for phrase, gone, came in found:
 		print(f"# removed {gone}, added {came}: {phrase}")
 	if found:

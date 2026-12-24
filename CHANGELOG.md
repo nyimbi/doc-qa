@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- `TYPE002`, each document type's own rule, and `TERM002`, project terms used before they are explained.
+- `GLOSS001` finds spaced and joined spellings, two built-in synonym pairs and aliases listed in a glossary file.
+- `--format agent` gives the exact span and advice written for each rule.
+- A voice profile replaces the generic thresholds `SLOP015` to `SLOP018`.
+- `learn-edits` mines what people removed from agent drafts.
+- Error strings in JavaScript, Go, Rust, Java, shell, Ruby and more; the `pr` command and the Action's `pr-body` input.
+- `label --rater` records who judged each finding.
+
+Changed:
+
+- `CLI001` also reports unknown subcommands and short flags.
+- `REF002` covers config keys, `VER001` release tags, `CONF001` ports and quantities.
+- `TIME001` asks for both a date and a recheck date. `CLAIM002` includes "all" and accepts only a test, finding ID or footnote as evidence.
+
+Fixed:
+
+- A `pyproject.toml` without a `[tool.docs-qa]` table no longer hides `.docs-qa.toml`.
+- `GLOSS001` counted no word that ended a sentence.
+
 ## 2.9.1
 
 Fixed:

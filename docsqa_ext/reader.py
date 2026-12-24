@@ -48,9 +48,46 @@ def doc_type(project: Project, rel: str) -> str | None:
 	return next((name for name, pattern in NAMED_TYPES if re.search(pattern, rel, re.I)), None)
 
 
-@check("types", {"TYPE001": ("warning", "a section required for this document type is missing")},
+def section_text(doc, pattern: str) -> tuple[int, str] | None:
+	"""(line, text) of the first section below the title whose heading matches, with its subsections."""
+	heading = next((h for h in doc.headings if h.level > 1 and re.search(pattern, h.title, re.I)), None)
+	if heading is None:
+		return None
+	end = next((h.line - 1 for h in doc.headings if h.line > heading.line and h.level <= heading.level), len(doc.lines))
+	return heading.line, "\n".join(doc.lines[heading.line:end])
+
+
+COMMAND = r"^\s*(```|~~~)|^\s*\d+[.)]\s|^\s{4,}\S"
+DATE = r"\b(?:19|20)\d\d-\d\d-\d\d\b|\b(?:January|February|March|April|May|June|July|August|September|October|November|December) (?:\d{1,2}, )?(?:19|20)\d\d\b"
+
+
+def type_rules(kind: str, doc) -> list[tuple[int, str]]:
+	"""The rule each document type has beyond its sections."""
+	text = "\n".join(doc.lines)
+	out = []
+	if kind == "readme":
+		found = section_text(doc, r"install|set ?up|getting started|quick ?start")
+		if found and not re.search(r"```|~~~|`[^`]+`|^\s{4,}\S", found[1], re.M):
+			out.append((found[0], "the install section needs a command to run"))
+	elif kind == "runbook":
+		found = section_text(doc, r"step|procedure|action|\bfix")
+		if found and not re.search(COMMAND, found[1], re.M):
+			out.append((found[0], "runbook steps need a numbered list or a command block"))
+	elif kind == "adr":
+		if not re.search(r"^\W*status\b", text, re.I | re.M):
+			out.append((1, "an adr needs a status: proposed, accepted, superseded or rejected"))
+	elif kind == "api":
+		if not re.search(r"^\s*(```|~~~)", text, re.M):
+			out.append((1, "an api reference needs a code example"))
+	elif kind == "report" and not re.search(DATE, text):
+		out.append((1, "a report needs the date it was written"))
+	return out
+
+
+@check("types", {"TYPE001": ("warning", "a section required for this document type is missing"),
+		"TYPE002": ("warning", "a document type's own rule is broken")},
 	bad={"runbooks/db.md": "# DB\n\n## Symptoms\n\nSlow.\n\n## Steps\n\nRestart.\n\n## Verify\n\nQuery.\n"},
-	good={"runbooks/db.md": "# DB\n\n## Symptoms\n\nSlow.\n\n## Steps\n\nRestart.\n\n## Verify\n\nQuery.\n\n## Rollback\n\nUndo.\n"})
+	good={"runbooks/db.md": "# DB\n\n## Symptoms\n\nSlow.\n\n## Steps\n\n1. Restart.\n\n## Verify\n\nQuery.\n\n## Rollback\n\nUndo.\n"})
 def check_types(project: Project) -> list:
 	custom = project.table("types").get("required") or {}
 	out = []
@@ -63,6 +100,7 @@ def check_types(project: Project) -> list:
 		for name, pattern in required:
 			if not any(re.search(pattern, title, re.I) for title in titles):
 				out.append(project.finding("TYPE001", doc.path, 1, f"a {kind} needs a section for {name}"))
+		out += [project.finding("TYPE002", doc.path, line, message) for line, message in type_rules(kind, doc)]
 	return out
 
 
@@ -107,9 +145,10 @@ TOML SVG PNG JPEG US UK TB MD GNU POSIX ANSI LF CRLF""".split())
 ACRONYM = re.compile(r"(?<![\w./`-])([A-Z][A-Z&]{1,5})s?(?![\w/`-])")
 
 
-@check("terms", {"TERM001": ("warning", "an acronym is used before it is expanded")},
-	bad={"a.md": "# A\n\nThe QXZ runs nightly.\n"},
-	good={"a.md": "# A\n\nThe query export zone (QXZ) runs nightly. QXZ is fast.\n"})
+@check("terms", {"TERM001": ("warning", "an acronym is used before it is expanded"),
+		"TERM002": ("warning", "a project term is used before it is defined")},
+	bad={"a.md": "# A\n\nThe QXZ runs nightly. The Widget Broker forwards it.\n"},
+	good={"a.md": "# A\n\nThe query export zone (QXZ) runs nightly. The Widget Broker is its queue. QXZ is fast.\n"})
 def check_terms(project: Project) -> list:
 	known = KNOWN_TERMS | {str(item) for item in project.table("terms").get("known") or ()}
 	for doc in project.docs:  # a glossary file defines terms for the whole repository
@@ -134,6 +173,49 @@ def check_terms(project: Project) -> list:
 					if not expanded and not roman(term):
 						out.append(project.finding("TERM001", doc.path, start + offset,
 							f"{term} is not expanded; write it out on first use or list it in [terms] known"))
+	return out + check_project_terms(project)
+
+
+NAMED = re.compile(r"\b[Tt]he ((?:[A-Z][a-z]+)(?: [A-Z][a-z]+){1,2})\b(?!\s+[A-Z])")
+CALENDAR = set("""January February March April May June July August September October November December Monday
+Tuesday Wednesday Thursday Friday Saturday Sunday""".split())
+
+
+def defines(term: str, text: str) -> bool:
+	"""Whether the text says what the term is."""
+	t = re.escape(term)
+	return bool(re.search(rf"\b{t}s?\b(?:\*\*|`)?\s+(?:is|are|means)\b|\((?:the |a |an )?{t}s?\b|\b{t}s?\s*\("
+		rf"|\*\*{t}s?\*\*|\[{t}s?\]\(|^#+ .*\b{t}\b|^\W*{t}s?\s*:", text, re.I | re.M))
+
+
+def check_project_terms(project: Project) -> list:
+	table = project.table("terms")
+	configured = [str(item) for item in table.get("project") or ()]
+	known = {str(item).lower() for item in table.get("known") or ()}
+	glossary = "\n".join("\n".join(doc.lines) for doc in project.docs if "glossary" in doc.path.name.lower()).lower()
+	out = []
+	for doc in project.docs:
+		if not reportable(project, doc) or doc.path.name.upper().startswith(("GLOSSARY", "CHANGELOG", "HISTORY")):
+			continue
+		seen: set[str] = set()
+		before = ""
+		for start, lines in paragraphs(doc):
+			block = "\n".join(lines)
+			before += block + "\n\n"
+			headed = "\n".join("# " + heading.title for heading in doc.headings if heading.line <= start)
+			for offset, line in enumerate(lines):
+				view = dq.prose_only(line)
+				found = [match.group(1) for match in NAMED.finditer(view)
+					if not CALENDAR & set(match.group(1).split())]
+				found += [term for term in configured if re.search(rf"\b{re.escape(term)}s?\b", view, re.I)]
+				for term in found:
+					low = term.lower()
+					if low in seen or low in known or low in glossary:
+						continue
+					seen.add(low)
+					if not defines(term, before + headed):
+						out.append(project.finding("TERM002", doc.path, start + offset,
+							f"'{term}' is not defined; say what it is on first use, or list it in [terms] known"))
 	return out
 
 
@@ -144,24 +226,51 @@ def roman(term: str) -> bool:
 # --------------------------------------------------------------------------- 14. glossary
 
 
+# one thing, two everyday names: the second is flagged when both appear
+BUILTIN_NAMES = [("directory", "folder"), ("log in", "sign in")]
+PARTICLES = {"up", "in", "out", "on", "off", "down", "over", "back", "away", "by"}
+NOT_COMPOUNDS = PARTICLES | {"any", "some", "every", "may", "can", "all", "not", "with", "for", "the", "how", "when",
+	"where", "what", "who", "there", "here", "out", "none", "more", "other", "another", "after", "before"}
+
+
+def aliases(project: Project) -> dict[str, str]:
+	"""alias -> name, from "Name (also called alias)" lines in glossary files."""
+	out = {}
+	for doc in project.docs:
+		if "glossary" not in doc.path.name.lower():
+			continue
+		for line in doc.lines:
+			match = re.match(r"\W*(?P<name>[A-Za-z][\w -]*?)\**\s*\((?:also called|also known as|aka)\s+(?P<alias>[^)]+)\)",
+				line, re.I)
+			if match:
+				for alias in re.split(r",\s*|\s+or\s+", match.group("alias")):
+					out[alias.strip(" *`\"").lower()] = match.group("name").strip().lower()
+	return out
+
+
 @check("glossary", {"GLOSS001": ("warning", "one thing is called by two names")},
 	bad={"a.md": "# A\n\nThe frontend is up. The frontend is new.\n", "b.md": "# B\n\nThe front-end is down.\n"},
 	good={"a.md": "# A\n\nThe frontend is up.\n", "b.md": "# B\n\nThe frontend is down.\n"})
 def check_glossary(project: Project) -> list:
-	banned: dict[str, str] = {}
+	banned: dict[str, str] = aliases(project)
 	for canonical, synonyms in (project.table("glossary").get("terms") or {}).items():
 		for synonym in synonyms:
 			banned[str(synonym).lower()] = str(canonical)
 	banned_pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(banned, key=len, reverse=True)))
 		+ r")(?![\w-])", re.I) if banned else None
 	uses: dict[str, list[tuple[Path, int]]] = defaultdict(list)
+	pairs: dict[str, list[tuple[Path, int]]] = defaultdict(list)
 	out = []
 	for doc in project.docs:
+		if "glossary" in doc.path.name.lower():
+			continue
 		for start, lines in paragraphs(doc):
 			for offset, line in enumerate(lines):
 				view = dq.slop_view(line)
-				for word in re.findall(r"(?<![\w./-])[A-Za-z]{2,}(?:-[A-Za-z]{2,})?(?![\w./-]|\.\w)", view):
+				for word in re.findall(r"(?<![\w./-])[A-Za-z]{2,}(?:-[A-Za-z]{2,})?(?![\w/-]|\.\w)", view):
 					uses[word.lower()].append((doc.path, start + offset))
+				for match in re.finditer(r"(?=\b([A-Za-z]{2,}) ([A-Za-z]{2,})\b)", view):
+					pairs[f"{match.group(1)} {match.group(2)}".lower()].append((doc.path, start + offset))
 				for match in banned_pattern.finditer(view) if banned_pattern else ():
 					out.append(project.finding("GLOSS001", doc.path, start + offset,
 						f"use '{banned[match.group(1).lower()]}', not '{match.group(1)}'"))
@@ -174,6 +283,26 @@ def check_glossary(project: Project) -> list:
 		for path, line in (places if minority == word else other):
 			out.append(project.finding("GLOSS001", path, line,
 				f"'{minority}' and '{best}' are both used ({len(majority)} times); pick one"))
+
+	def clash(first: str, first_places: list, second: str, second_places: list) -> None:
+		minority, best, places, majority = ((first, second, first_places, second_places)
+			if len(first_places) < len(second_places) else (second, first, second_places, first_places))
+		out.extend(project.finding("GLOSS001", path, line,
+			f"'{minority}' and '{best}' are both used ({len(majority)} times); pick one") for path, line in places)
+
+	for pair, places in pairs.items():  # "data set" beside "dataset"; "set up" beside "setup" is verb and noun
+		first, second = pair.split()
+		joined = first + second
+		if len(first) >= 3 and len(second) >= 3 and len(joined) >= 6 and joined in uses \
+				and not {first, second} & NOT_COMPOUNDS:
+			clash(joined, uses[joined], pair, places)
+	if project.table("glossary").get("builtin", True):
+		for first, second in BUILTIN_NAMES:
+			found = [(pairs if " " in name else uses) for name in (first, second)]
+			places = [table.get(name, []) + ([] if " " in name else table.get(f"{name}s", []))
+				for name, table in zip((first, second), found)]
+			if all(places) and first not in banned and second not in banned:
+				clash(first, places[0], second, places[1])
 	return out
 
 

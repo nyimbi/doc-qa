@@ -13,9 +13,15 @@ inputs:
   jobs:
     description: Worker processes, 0 for the CPU count
     default: "0"
+  pr-body:
+    description: Also check the pull request's title and body (true or false)
+    default: "false"
 runs:
   using: composite
   steps:
+    - if: inputs.pr-body == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      run: python3 "${GITHUB_ACTION_PATH}/docs_qa.py" pr --event "$GITHUB_EVENT_PATH" --root "${{ inputs.root }}"
     - shell: bash
       run: >-
         python3 "${GITHUB_ACTION_PATH}/docs_qa.py"

@@ -1601,19 +1601,33 @@ CONFIG_KEYS = {"exclude", "ignore", "strict", "rules", "slop", "baseline", "link
 OPTIONAL_PREFIXES = ("EX0", "CLI0", "REF0", "NUM0", "VER0", "STALE0", "CONF0", "QUOTE0", "TIME0", "CLAIM002",
 	"TYPE0", "ANS0", "SRF0", "TERM0", "GLOSS0", "DUP0", "NAV0", "COST0", "VOICE0")
 # Tools run as `docs-qa NAME ...`; a directory with one of these names is checked as `./NAME`.
-TOOL_NAMES = ("verify", "rewrite", "reader", "learn-voice", "learn-edits", "label", "precision", "mcp", "lsp", "hook")
+TOOL_NAMES = ("verify", "rewrite", "reader", "learn-voice", "learn-edits", "pr", "label", "precision", "mcp", "lsp", "hook")
+
+
+def _has_table(pyproject: Path) -> bool:
+	"""Whether pyproject.toml configures docs-qa. An unreadable one counts, so the error is reported."""
+	if tomllib is None:
+		return True
+	try:
+		tools = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool") or {}
+	except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+		return True
+	return "docs-qa" in tools or "docs_qa" in tools
 
 
 def load_config(root: Path, explicit: Path | None) -> tuple[Config, Path | None]:
 	cfg = Config()
 	path = None
+	shadowed = None
 	if explicit:
 		path = explicit
 	else:
-		for candidate in (root / "pyproject.toml", root / ".docs-qa.toml"):
-			if candidate.exists():
-				path = candidate
-				break
+		project, own = root / "pyproject.toml", root / ".docs-qa.toml"
+		if project.exists() and (not own.exists() or _has_table(project)):
+			path = project
+			shadowed = own if own.exists() else None
+		elif own.exists():
+			path = own
 	if path is None or tomllib is None:
 		return cfg, path
 	try:
@@ -1623,6 +1637,8 @@ def load_config(root: Path, explicit: Path | None) -> tuple[Config, Path | None]
 	if path.name == "pyproject.toml":
 		raw = (raw.get("tool") or {}).get("docs-qa") or (raw.get("tool") or {}).get("docs_qa") or {}
 	cfg.raw = raw
+	if shadowed:
+		cfg.warnings.append(f"{shadowed}: .docs-qa.toml is ignored because pyproject.toml has [tool.docs-qa]")
 	for key in raw:
 		if key not in CONFIG_KEYS:
 			cfg.warnings.append(f"{path}: unknown config key '{key}' ignored")
@@ -2650,6 +2666,8 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--scores", action="store_true", help="print integrity, truth, usability and style scores")
 	parser.add_argument("--ratchet", type=Path, metavar="FILE", help="fail when a file's score drops below its recorded best")
 	argv = sys.argv[1:] if argv is None else list(argv)
+	if argv[:1] == ["--root"] and argv[2:3] and argv[2] in TOOL_NAMES:
+		argv = [*argv[2:], "--root", argv[1]]
 	if argv and argv[0] in TOOL_NAMES:
 		import docsqa_ext.tools
 		return docsqa_ext.run_tool(argv[0], argv[1:])
@@ -2759,6 +2777,9 @@ def main(argv: list[str] | None = None) -> int:
 					if f.is_file() and f.suffix.lower() != ".md"]
 			project = docsqa_ext.Project(root, cfg, narrowed, args.allow_exec)
 			findings += docsqa_ext.apply_checks(project, explicit, configured)
+			if "voice" in (*explicit, *configured):
+				from docsqa_ext.writing import replace_thresholds
+				findings = replace_thresholds(project, findings)
 		except docsqa_ext.UsageError as exc:
 			print(f"docs-qa: {exc}", file=sys.stderr)
 			return 2

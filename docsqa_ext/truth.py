@@ -10,6 +10,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unicodedata
 from datetime import date
@@ -182,12 +183,50 @@ def invocations(text: str, name: str, command: str):
 		yield args
 
 
+def commands_in(help_text: str) -> set[str]:
+	"""The subcommands a help text declares; empty when it declares none."""
+	out: set[str] = set()
+	for match in re.finditer(r"\{([\w-]+(?:,[\w-]+)*)\}\s*\.\.\.", help_text):
+		out.update(match.group(1).split(","))
+	inside = False
+	for line in help_text.split("\n"):
+		if re.match(r"\s*(?:available |sub)?commands:\s*$", line, re.I):
+			inside = True
+		elif inside:
+			entry = re.match(r"\s+([a-z][\w-]*)(?:,\s*\w+)?(?:\s{2,}|\s*$)", line)
+			if entry:
+				out.add(entry.group(1))
+			elif line.strip() and not line[0].isspace():
+				inside = False
+	return out
+
+
+def has_flag(flag: str, help_text: str) -> bool:
+	return re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", help_text) is not None
+
+
+def unknown_flag(arg: str, help_text: str) -> str | None:
+	"""The flag in one argument that the help does not list."""
+	flag = arg.split("=")[0]
+	if re.fullmatch(r"--[\w][\w-]*", flag):
+		return None if has_flag(flag, help_text) else flag
+	short = re.match(r"-([A-Za-z][\w-]*)", flag)
+	if not short or has_flag(short.group(0), help_text):
+		return None
+	body = short.group(1)
+	letters = body if body.isalpha() and len(body) <= 4 else body[0]  # -xvf, or -n5 with its value
+	for letter in letters:
+		if letter != "h" and not has_flag(f"-{letter}", help_text):
+			return f"-{letter}"
+	return None
+
+
 def _cli_fixture(flag: str) -> dict:
 	return {".docs-qa.toml": '[cli.commands]\ntool = "printf \'usage: tool [--real]\'"\n',
 		"README.md": f"# T\n\n```bash\ntool {flag}\n```\n"}
 
 
-@check("cli", {"CLI001": ("error", "a documented flag is missing from the program's help")},
+@check("cli", {"CLI001": ("error", "a documented flag or subcommand is missing from the program's help")},
 	bad=_cli_fixture("--imaginary"), good=_cli_fixture("--real"), needs_exec=True)
 def check_cli(project: Project) -> list:
 	commands = project.table("cli").get("commands") or {}
@@ -215,12 +254,26 @@ def check_cli(project: Project) -> list:
 					if not known.strip():
 						project.warnings.append(f"cli: `{command} --help` printed nothing")
 						continue
-					sub = next((arg for arg in args if not arg.startswith("-")), "")
-					if re.fullmatch(r"[a-z][a-z-]*", sub) and re.search(rf"(?<![\w-]){sub}(?![\w-])", known):
-						known += help_of(f"{command} {sub}")
+					spec, rest = str(command), args
+					# Only the word straight after the program is certainly a subcommand, not an option's value.
+					while rest and re.fullmatch(r"[a-z][\w-]*", rest[0]):
+						declared = commands_in(help_of(spec))
+						if not declared:
+							break
+						if rest[0] not in declared:
+							out.append(project.finding("CLI001", doc.path, line, f"{name} has no command {rest[0]}"))
+							break
+						spec, rest = f"{spec} {rest[0]}", rest[1:]
+						known += help_of(spec)
+					if spec == str(command):
+						sub = next((arg for arg in args if not arg.startswith("-")), "")
+						if re.fullmatch(r"[a-z][a-z-]*", sub) and re.search(rf"(?<![\w-]){sub}(?![\w-])", known):
+							known += help_of(f"{command} {sub}")
 					for arg in args:
-						flag = arg.split("=")[0]
-						if re.fullmatch(r"--[\w][\w-]*", flag) and not re.search(re.escape(flag) + r"(?![\w-])", known):
+						if arg == "--":
+							break
+						flag = unknown_flag(arg, known)
+						if flag:
 							out.append(project.finding("CLI001", doc.path, line, f"{name} has no flag {flag}"))
 	return out
 
@@ -231,6 +284,32 @@ def check_cli(project: Project) -> list:
 PATH_SUFFIX = r"\.(?:py|md|toml|json|ya?ml|js|jsx|ts|tsx|go|rs|sh|txt|cfg|ini|sql|html|css)"
 PATHISH = re.compile(rf"^\.?[\w.-]*(?:/[\w.-]+)*(?:{PATH_SUFFIX}(?::\d+)?|/)$")
 CALL = re.compile(r"^([A-Za-z_][\w.]*)\((?:[^()]*)\)$")
+DOTTED = re.compile(r"^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$")
+KEBAB = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$")
+KEY_CONTEXT = re.compile(r"\b(?:keys?|settings?|options?|config\w*|fields?|propert\w+)\b", re.I)
+NOT_KEYS = {"com", "org", "net", "io", "dev", "ai", "co", "local", "lock", "log", "jsonl", "csv", "pdf", "png",
+	"jpg", "svg", "xml", "env", "example", "invalid", "bak", "zip", "gz", "exe", "so", "dylib"}
+
+
+def is_config_key(token: str, line: str) -> bool:
+	if DOTTED.match(token):
+		parts = token.split(".")
+		return parts[-1] not in NOT_KEYS and parts[0] not in sys.stdlib_module_names
+	return bool(KEBAB.match(token) and KEY_CONTEXT.search(line))
+
+
+def key_words(project: Project) -> set[str]:
+	"""Words in the code, keeping hyphens, so that `ttl-seconds` can be looked up."""
+	out: set[str] = set()
+	for path in project.code_files:
+		try:
+			if path.stat().st_size <= 1_000_000:
+				out.update(re.findall(r"[A-Za-z_][\w-]*", path.read_text(encoding="utf-8", errors="ignore")))
+		except OSError:
+			continue
+	return out
+
+
 SNAKE = re.compile(r"^_*[a-z][a-z0-9]*(?:_[a-z0-9]+)+$", re.I)
 
 
@@ -243,6 +322,7 @@ def check_refs(project: Project) -> list:
 	rels = [project.rel(path) for path in project.files]
 	skip = set(project.table("refs").get("ignore") or ())
 	out = []
+	words: set[str] | None = None
 	for doc in project.docs:
 		if doc.path.name.upper().startswith(("CHANGELOG", "HISTORY")):
 			continue
@@ -267,6 +347,11 @@ def check_refs(project: Project) -> list:
 					symbol = call.group(1).split(".")[-1] if call else token
 					if symbol not in project.identifiers and not hasattr(builtins, symbol) and project.code_files:
 						out.append(project.finding("REF002", doc.path, i + 1, f"{token} does not appear in the code",
+							match.start() + 1))
+				elif project.code_files and is_config_key(token, line):
+					words = key_words(project) if words is None else words
+					if not all(part in words for part in token.split(".")):
+						out.append(project.finding("REF002", doc.path, i + 1, f"key {token} does not appear in the code",
 							match.start() + 1))
 	return out
 
@@ -340,6 +425,22 @@ def _versions_fixture(shown: str) -> dict:
 		"README.md": f"# T\n\n```bash\npip install thing=={shown}\n```\n"}
 
 
+def repository_slugs(project: Project) -> set[str]:
+	"""owner/repo of this project, from its origin remote and its declared URLs."""
+	urls = [project.git("remote", "get-url", "origin") or ""]
+	try:
+		data = dq.tomllib.loads((project.root / "pyproject.toml").read_text(encoding="utf-8"))
+		urls += [str(value) for value in (data.get("project") or {}).get("urls", {}).values()]
+	except (OSError, ValueError, AttributeError):
+		pass
+	out = set()
+	for url in urls:
+		match = re.search(r"(?:github|gitlab|bitbucket)\.\w+[:/]([\w.-]+/[\w.-]+?)(?:\.git)?(?:/|\s*$)", url)
+		if match:
+			out.add(match.group(1))
+	return out
+
+
 @check("versions", {"VER001": ("error", "a version in the docs differs from the package version")},
 	bad=_versions_fixture("1.0.0"), good=_versions_fixture("2.0.0"))
 def check_versions(project: Project) -> list:
@@ -351,6 +452,11 @@ def check_versions(project: Project) -> list:
 	names = {name, name.replace("-", "_"), project.root.name} - {""}
 	alternatives = "|".join(re.escape(item) for item in sorted(names, key=len, reverse=True))
 	mention = re.compile(rf"(?<![\w-])(?:{alternatives})(?:\[[\w,]+\])?(?:==|@){number}", re.I)
+	slugs = repository_slugs(project)
+	# `uses: owner/repo@v1.2.3` and `git+https://host/owner/repo.git@v1.2.3`
+	tagged = re.compile(rf"(?<![\w.-])(?:{'|'.join(map(re.escape, slugs))})(?:\.git)?(?:/[\w./-]+)?@{number}",
+		re.I) if slugs else None
+	names |= {slug.split("/")[1] for slug in slugs}
 	rev = re.compile(rf"^\s*-?\s*rev:\s*['\"]?{number}")
 	out = []
 	for doc in project.docs:
@@ -369,7 +475,9 @@ def check_versions(project: Project) -> list:
 		if upper.startswith("HISTORY"):
 			continue
 		for i, line in enumerate(doc.lines):
-			shown = [match.group(1) for match in mention.finditer(line)]
+			found_at = {match.start(1): match.group(1) for match in mention.finditer(line)}
+			found_at.update({match.start(1): match.group(1) for match in tagged.finditer(line)} if tagged else {})
+			shown = list(found_at.values())
 			pinned = rev.match(line)
 			if pinned and any(item in "\n".join(doc.lines[max(0, i - 3):i]) for item in names):
 				shown.append(pinned.group(1))
@@ -466,7 +574,47 @@ DEFAULTS = [
 NOT_VALUES = {"the", "a", "an", "is", "to", "it", "this", "that", "value", "values", "for", "when", "if", "off", "and", "of"}
 
 
-@check("conflicts", {"CONF001": ("warning", "one setting is given two default values")},
+UNITS = r"(?:ms|milliseconds?|s|seconds?|minutes?|hours?|days?|weeks?|[KMGT]i?B|bytes?|retries|connections|workers|threads)"
+# (pattern, the attribute it states); group "who" is the thing, "value" the figure
+PROPERTIES = [
+	(re.compile(r"\b(?P<who>[\w-]+)\s+(?:listens on|runs on|is served on|serves on|binds to)\s+port\s+(?P<value>\d+)", re.I), "port"),
+	(re.compile(r"\b(?P<who>[\w-]+)\s+port\s+(?:is\s+)?(?P<value>\d+)", re.I), "port"),
+	(re.compile(rf"\b(?P<who>[\w-]+\s+(?:timeout|limit|interval|retention|size|ttl))\s+(?:is|of)\s+"
+		rf"(?P<value>\d[\d.,]*\s*{UNITS}?)(?![\w.])", re.I), "value"),
+]
+ARTICLES = {"the", "a", "an", "its", "this", "that", "each", "on", "and", "or", "to", "of", "use"}
+ORDINAL = re.compile(r"\b(?:step|phase|part|section|chapter|figure|table|version|rule|idea|option|exercise|example|line|"
+	r"page|item|level|tier|stage|round|case)s?\s*$", re.I)
+NUMBER = re.compile(r"(?<![\w.-])\d+(?:[.,]\d+)*(?![\w-]|\.\d)")
+
+
+def skeletons(line: str):
+	"""(sentence with its one figure blanked, the figure) for sentences long enough to identify."""
+	for sentence in re.split(r"(?<=[.!?])\s+", dq.slop_view(line)):
+		figures = list(NUMBER.finditer(sentence))
+		if len(figures) != 1 or ORDINAL.search(sentence[:figures[0].start()]):
+			continue
+		shape = " ".join(re.findall(r"[a-z]+|#", NUMBER.sub("#", sentence.lower())))
+		if len(shape.split()) >= 6:
+			yield shape, figures[0].group(0)
+
+
+def stated(line: str):
+	"""(what is described, value) for each fact in a line."""
+	for pattern in DEFAULTS if "default" in line.lower() else ():
+		for match in pattern.finditer(line):
+			yield f"default of {match.group(1).lower()}", match.group(2)
+	for pattern, attribute in PROPERTIES:
+		for match in pattern.finditer(line):
+			who = match.group("who").lower()
+			if who.split()[0] not in ARTICLES:
+				label = f"{who} port" if attribute == "port" else who
+				yield label, " ".join(match.group("value").rstrip(".,").split())
+	for shape, figure in skeletons(line):
+		yield f"the figure in '{shape[:60]}'", figure
+
+
+@check("conflicts", {"CONF001": ("warning", "one quantity, default or port is stated two ways")},
 	bad={"a.md": "# A\n\n`--port` defaults to 80.\n", "b.md": "# B\n\n`--port` defaults to 8080.\n"},
 	good={"a.md": "# A\n\n`--port` defaults to 80.\n", "b.md": "# B\n\n`--port` defaults to 80.\n"})
 def check_conflicts(project: Project) -> list:
@@ -476,18 +624,18 @@ def check_conflicts(project: Project) -> list:
 		if doc.path.name.upper().startswith(("CHANGELOG", "HISTORY")):
 			continue
 		for i, line in enumerate(doc.lines):
-			if not doc.prose(i) or "default" not in line.lower():
+			if not doc.prose(i) or line.lstrip().startswith(("#", "|")):
 				continue
-			for pattern in DEFAULTS:
-				for match in pattern.finditer(line):
-					key, value = match.group(1).lower(), match.group(2)
-					if value.lower() in NOT_VALUES:
-						continue
-					where = project.rel(doc.path)
-					known = first.setdefault(key, (value, where, i + 1))
-					if known[0].lower() != value.lower():
-						out.append(project.finding("CONF001", doc.path, i + 1,
-							f"default of {key} is {value} here and {known[0]} at {known[1]}:{known[2]}"))
+			reported = set()
+			for key, value in stated(line):
+				if value.lower() in NOT_VALUES:
+					continue
+				where = project.rel(doc.path)
+				known = first.setdefault(key, (value, where, i + 1))
+				if known[0].lower() != value.lower() and value not in reported:
+					reported.add(value)
+					out.append(project.finding("CONF001", doc.path, i + 1,
+						f"{key} is {value} here and {known[0]} at {known[1]}:{known[2]}"))
 	return out
 
 
@@ -576,10 +724,10 @@ DATED = re.compile(r"\b20\d\d-\d\d(?:-\d\d)?\b|\b(?:January|February|March|April
 RECHECK = re.compile(r"docs-qa:\s*recheck=(\d{4}-\d\d-\d\d)")
 
 
-@check("expiry", {"TIME001": ("warning", "a time-bound claim has no date"),
+@check("expiry", {"TIME001": ("warning", "a time-bound claim lacks a date or a recheck date"),
 		"TIME002": ("warning", "a claim is past its recheck date")},
 	bad={"README.md": "# T\n\nThis is the latest method.\n\n<!-- docs-qa: recheck=2000-01-01 -->\nStill in beta.\n"},
-	good={"README.md": "# T\n\nAs of 2026-01-05 this is the latest method.\n"})
+	good={"README.md": "# T\n\n<!-- docs-qa: recheck=2999-01-01 -->\nAs of 2026-01-05 this is the latest method.\n"})
 def check_expiry(project: Project) -> list:
 	out = []
 	for doc in project.docs:
@@ -595,14 +743,16 @@ def check_expiry(project: Project) -> list:
 					due = date.min
 				if due < dq.TODAY:
 					out.append(project.finding("TIME002", doc.path, start, f"recheck was due {marker.group(1)}"))
+					continue
+			dated = DATED.search(RECHECK.sub("", block))
+			if dated and marker:
 				continue
-			if DATED.search(block):
-				continue
+			missing = "a recheck= marker" if dated else "a date" if marker else "a date and a recheck= marker"
 			for offset, line in enumerate(lines):
 				match = TIME_BOUND.search(dq.slop_view(line))
 				if match:
 					out.append(project.finding("TIME001", doc.path, start + offset,
-						f"'{match.group(1)}' has no date; add one or a recheck= marker"))
+						f"'{match.group(1)}' needs {missing}"))
 					break
 	return out
 
@@ -611,8 +761,11 @@ def check_expiry(project: Project) -> list:
 
 
 ABSOLUTE_WORDS = ["fastest", "best", "never", "always", "guaranteed", "guarantees", "100%", "impossible",
-	"zero errors", "every case", "under all"]
-EVIDENCE = re.compile(r"\]\(|`|\[\^|\[\d+\]|\bF[-_]?\d+|\b[Tt]est(?:ed|s)? (?:in|by)\b|docs-qa:\s*evidence=")
+	"zero errors", "every case", "under all", "all"]
+IDIOMS = re.compile(r"\b(?:at all|after all|above all|first of all|all right|not at all)\b", re.I)
+# A test, a finding ID, a numbered or footnoted source, or an explicit marker.
+EVIDENCE = re.compile(r"`[^`]*test[^`]*`|\]\([^)]*(?:test|#f-?\d)[^)]*\)|\[\^|\[\d+\]|\bF[-_]?\d+"
+	r"|\b[Tt]est(?:ed|s)? (?:in|by)\b|docs-qa:\s*evidence=")
 
 
 @check("absolutes", {"CLAIM002": ("warning", "an absolute claim has no evidence beside it")},
@@ -625,8 +778,8 @@ def check_absolutes(project: Project) -> list:
 	for doc in project.docs:
 		for start, lines in paragraphs(doc):
 			for offset, line in enumerate(lines):
-				match = pattern.search(dq.slop_view(line))
+				match = pattern.search(IDIOMS.sub(" ", dq.slop_view(line)))
 				if match and not EVIDENCE.search(line):
 					out.append(project.finding("CLAIM002", doc.path, start + offset,
-						f"'{match.group(1)}' is an absolute; link the test or source that shows it"))
+						f"'{match.group(1)}' is an absolute; name the test or finding that shows it"))
 	return out

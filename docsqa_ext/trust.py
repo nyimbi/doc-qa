@@ -96,6 +96,7 @@ def label_main(argv: list[str]) -> int:
 	parser.add_argument("--labels", type=Path, help=f"default: ROOT/{LABELS_FILE}")
 	parser.add_argument("--rule", action="append", help="label only these rules")
 	parser.add_argument("--limit", type=int, default=50)
+	parser.add_argument("--rater", default="human", help="who is judging; recorded with each label")
 	args = parser.parse_args(argv)
 	root = args.root.resolve()
 	target = args.labels or root / LABELS_FILE
@@ -131,7 +132,7 @@ def label_main(argv: list[str]) -> int:
 			if answer in ("y", "n"):
 				done.add(key)
 				out.write(json.dumps({"fingerprint": key[0], "rule": finding.rule, "path": rel, "line": finding.line,
-					"text": text, "message": finding.message, "label": answer == "y"}) + "\n")
+					"text": text, "message": finding.message, "label": answer == "y", "rater": args.rater}) + "\n")
 				out.flush()
 	print(f"\nlabels are in {target}")
 	return 0

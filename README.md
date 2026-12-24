@@ -258,15 +258,15 @@ These compare what a document says with what the repository holds.
 | Check | Rules | What it reports |
 |---|---|---|
 | `examples` (needs `--allow-exec`) | `EX001` | A marked example fails, or prints something other than the output shown |
-| `cli` (needs `--allow-exec`) | `CLI001` | A documented flag that `--help` does not list |
+| `cli` (needs `--allow-exec`) | `CLI001` | A documented flag or subcommand that `--help` does not list |
 | `values` (needs `--allow-exec`) | `NUM001` | A marked number that differs from its command's output |
-| `refs` | `REF001`, `REF002` | A named file that does not exist; a named function that is not in the code |
-| `versions` | `VER001` | A version in the docs that differs from the package version |
+| `refs` | `REF001`, `REF002` | A named file that does not exist; a named function or config key that is not in the code |
+| `versions` | `VER001` | A version or release tag in the docs that differs from the package version |
 | `stale` | `STALE001` | A referenced file changed after the paragraph that names it |
-| `conflicts` | `CONF001` | One setting given two default values |
+| `conflicts` | `CONF001` | One default, port or quantity stated two ways |
 | `quotes` | `QUOTE001`, `QUOTE002` | A quoted passage that is not in its source, or a source that no longer matches its checksum |
-| `expiry` | `TIME001`, `TIME002` | "Latest" or "currently" with no date; a claim past its recheck date |
-| `absolutes` | `CLAIM002` | "Always", "never" or "fastest" with no test or source beside it |
+| `expiry` | `TIME001`, `TIME002` | "Latest" or "currently" without both a date and a `recheck=` marker; a claim past that date |
+| `absolutes` | `CLAIM002` | "All", "always", "never" or "fastest" with no test, finding ID or footnote beside it |
 
 Markers in the document say what to verify:
 
@@ -314,10 +314,10 @@ These ask whether a reader can use the page. All are warnings.
 
 | Check | Rules | What it reports |
 |---|---|---|
-| `types` | `TYPE001` | A README, runbook, ADR, API page or report without a section its kind needs |
+| `types` | `TYPE001`, `TYPE002` | A missing section, or a broken rule of the kind: unnumbered runbook steps, an ADR with no status, an API page with no example, an undated report, an install section with no command |
 | `answer` | `ANS001` | The install step, decision or findings come late |
-| `terms` | `TERM001` | An acronym used before it is expanded |
-| `glossary` | `GLOSS001` | One thing called by two names |
+| `terms` | `TERM001`, `TERM002` | An acronym or project term used before it is explained |
+| `glossary` | `GLOSS001` | One thing called by two names, such as "data set" and "dataset" |
 | `redundancy` | `DUP001` | A paragraph repeated across files |
 | `orphans` | `NAV001`, `NAV002` | A page no README leads to, or one many links away |
 | `cost` | `COST001` | A page that takes too long to read |
@@ -328,9 +328,13 @@ files = { "docs/ops/*.md" = "runbook" }
 
 [tool.docs-qa.terms]
 known = ["SARIF", "SSRF"]
+project = ["shard map"]     # project terms to watch besides "the Capitalised Name"
 
 [tool.docs-qa.glossary.terms]
 "access key" = ["API token", "secret key"]
+
+[tool.docs-qa.glossary]
+builtin = false            # skip the built-in pairs: directory/folder, log in/sign in
 
 [tool.docs-qa.cost]
 wpm = 230
@@ -347,14 +351,18 @@ docs-qa reader README.md --model llama3.1 --question "How do I roll back?"
 ### Writing help
 
 ```bash
-docs-qa --format agent                 # each finding with the line, the reason and the facts to keep
+docs-qa --format agent                 # each finding with its exact span, why it matters, an example and what to keep
 docs-qa verify old.md new.md           # what a rewrite lost: numbers, names, code, caveats
 docs-qa rewrite README.md --model llama3.1          # prints a diff
 docs-qa rewrite README.md --model llama3.1 --write  # applies it
 docs-qa learn-voice docs/              # measure prose that people wrote
 docs-qa --check voice                  # report pages that drift from that profile
-docs-qa learn-edits                    # phrases your editors keep deleting, from git history
+docs-qa learn-edits                    # phrases people delete from agent drafts, from git history
 ```
+
+With a voice profile, `--check voice` also replaces the generic sentence length, rhythm, hedging and nominalisation thresholds (`SLOP015` to `SLOP018`) with the house figures.
+
+`learn-edits` counts a commit as an agent's when its message has an agent co-author or a "Generated with" line; `--agent PATTERN` changes that and `--all-edits` mines every edit.
 
 `rewrite` sends only the paragraphs with slop findings. It keeps a change only when `verify` finds nothing lost or weakened and the findings go down.
 
@@ -377,11 +385,14 @@ A rule is demoted only when it has at least ten labels and even the top of its i
 
 ### Code, comments and Office files
 
-`--surfaces` applies the slop and typography rules to prose outside Markdown: docstrings, comments, error strings, `.mdx` files and `.docx` paragraphs. Findings come out as `SRF001` warnings at the line in the source file.
+`--surfaces` applies the slop and typography rules to prose outside Markdown: docstrings, comments, error strings (Python, JavaScript, Go, Rust, Java, C#, shell and Ruby), `.mdx` files and `.docx` paragraphs. Findings come out as `SRF001` warnings at the line in the source file.
 
 ```bash
 docs-qa --surfaces src/
+docs-qa pr --file body.md          # the same rules on a pull request body
 ```
+
+In the GitHub Action, `pr-body: "true"` checks the title and body of each pull request.
 
 ### Editors and agents
 

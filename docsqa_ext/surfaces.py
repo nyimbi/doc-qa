@@ -6,9 +6,12 @@ prose, so the core rules report the right line without knowing the language.
 
 from __future__ import annotations
 
+import argparse
 import ast
 import io
+import json
 import re
+import sys
 import tokenize
 import zipfile
 from pathlib import Path
@@ -16,7 +19,7 @@ from xml.etree import ElementTree
 
 import docs_qa as dq
 
-from . import Project, check
+from . import Project, UsageError, check
 
 PREFIXES = ("SLOP", "TY")
 LAYOUT = {"TY005", "TY008", "TY009"}  # they would judge the virtual page, not the file
@@ -48,8 +51,10 @@ def python_prose(text: str) -> dict[int, str]:
 					out[body[0].lineno + offset] = line.strip()
 		elif isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
 			for arg in node.exc.args:
-				if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-					out[arg.lineno] = " ".join(arg.value.split())
+				parts = arg.values if isinstance(arg, ast.JoinedStr) else [arg]
+				message = "".join(str(part.value) if isinstance(part, ast.Constant) else "X" for part in parts)
+				if any(isinstance(part, ast.Constant) and isinstance(part.value, str) for part in parts):
+					out[arg.lineno] = " ".join(message.split())
 	return out
 
 
@@ -66,6 +71,18 @@ def comment_prose(text: str, pattern: str) -> dict[int, str]:
 			if line:
 				out[start + offset] = line
 	return out
+
+
+# a call or statement whose string argument a person will read as an error
+RAISES = (r"(?:\bthrow\s+new\s+[\w.:]*|\bnew\s+\w*(?:Error|Exception)|\berrors\.New|\bfmt\.Errorf|\bpanic!?|\blog\.Fatalf?"
+	r"|\bconsole\.(?:error|warn)|\beprintln!|\b(?:anyhow|bail)!|\bfatalError|\bdie|\braise(?:\s+[\w:]+\s*,|\s+[\w:]+\.new)?)"
+	r"\s*\(?\s*(?P<message>\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)")
+SHELL_ERROR = r"(?m)^[^#\n]*\b(?:echo|printf)\s+(?P<message>\"(?:\\.|[^\"\\\n])*\"|'[^'\n]*')[^\n]*>&2"
+
+
+def error_strings(text: str, pattern: str) -> dict[int, str]:
+	return {text.count("\n", 0, match.start("message")) + 1: " ".join(match.group("message")[1:-1].split())
+		for match in re.finditer(pattern, text)}
 
 
 def mdx_prose(text: str) -> dict[int, str]:
@@ -109,8 +126,14 @@ def extract(path: Path) -> dict[int, str]:
 	if suffix == ".mdx":
 		return mdx_prose(text)
 	if suffix in SLASH:
-		return comment_prose(text, r"//(?P<line>[^\n]*)|/\*(?P<block>.*?)\*/")
-	return comment_prose(text, r"(?<![^\s])#(?!!)(?P<line>[^\n]*)")
+		return comment_prose(text, r"//(?P<line>[^\n]*)|/\*(?P<block>.*?)\*/") | error_strings(text, RAISES)
+	messages = error_strings(text, SHELL_ERROR) if suffix == ".sh" else error_strings(text, RAISES) if suffix == ".rb" else {}
+	return comment_prose(text, r"(?<![^\s])#(?!!)(?P<line>[^\n]*)") | messages
+
+
+def prose_rules(cfg) -> list:
+	return [rule for rule in dq.RULES.values()
+		if rule.id.startswith(PREFIXES) and rule.id not in LAYOUT and cfg.enabled.get(rule.id) is not False]
 
 
 BAD = 'def f():\n\t"""This is a testament to the team."""\n'
@@ -120,7 +143,7 @@ BAD = 'def f():\n\t"""This is a testament to the team."""\n'
 	bad={"a.py": BAD}, good={"a.py": 'def f():\n\t"""Return nothing."""\n\treturn "testament"\n'})
 def check_surfaces(project: Project) -> list:
 	cfg = project.cfg
-	rules = [rule for rule in dq.RULES.values() if rule.id.startswith(PREFIXES) and rule.id not in LAYOUT and cfg.enabled.get(rule.id) is not False]
+	rules = prose_rules(cfg)
 	ctx = dq.Context(project.root, cfg, cfg.slop_extra, {})
 	out = []
 	for path in project.files:
@@ -140,3 +163,39 @@ def check_surfaces(project: Project) -> list:
 				line = (finding.line + 1) // 2 if path.suffix.lower() == ".docx" else finding.line
 				out.append(project.finding("SRF001", path, line, f"{finding.rule}: {finding.message}", finding.col))
 	return out
+
+
+# --------------------------------------------------------------------------- pull request text
+
+
+def pr_main(argv: list[str]) -> int:
+	parser = argparse.ArgumentParser(prog="docs-qa pr",
+		description="Run the prose rules on a pull request's title and body. Reads standard input by default.")
+	parser.add_argument("--file", type=Path, help="the body as a file")
+	parser.add_argument("--event", type=Path, help="a CI event payload, such as $GITHUB_EVENT_PATH")
+	parser.add_argument("--root", type=Path, default=Path.cwd())
+	parser.add_argument("--strict", action="store_true", help="fail on warnings too")
+	args = parser.parse_args(argv)
+	try:
+		if args.event:
+			request = json.loads(args.event.read_text(encoding="utf-8")).get("pull_request")
+			if not request:
+				print("docs-qa pr: the event has no pull request")
+				return 0
+			title, body = request.get("title") or "", request.get("body") or ""
+			text = f"# {title}\n\n{body}"
+		else:
+			text = args.file.read_text(encoding="utf-8") if args.file else sys.stdin.read()
+	except (OSError, ValueError, AttributeError) as exc:
+		raise UsageError(f"cannot read the pull request text: {exc}") from None
+	root = args.root.resolve()
+	cfg, _ = dq.load_config(root, None)
+	ctx = dq.Context(root, cfg, cfg.slop_extra, {})
+	doc = dq.parse_document(root / "PULL_REQUEST.md", root, text.replace("\r\n", "\n") + "\n")
+	findings = [finding for rule in prose_rules(cfg) for finding in rule.fn(doc, ctx)
+		if not any(finding.rule.startswith(token.rstrip("*")) for token in cfg.global_ignores)]
+	for finding in sorted(findings, key=lambda f: (f.line, f.rule)):
+		print(f"pull request:{finding.line} {finding.severity} {finding.rule} {finding.message}")
+	errors = sum(finding.severity == "error" for finding in findings)
+	print(f"docs-qa pr: {errors} errors, {len(findings) - errors} warnings")
+	return 1 if errors or (args.strict and findings) else 0
