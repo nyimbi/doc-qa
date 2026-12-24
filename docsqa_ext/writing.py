@@ -1,0 +1,322 @@
+"""Ideas 19, 20, 21, 23 and 24: help with the writing without losing what it says."""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import re
+import statistics
+import subprocess
+from collections import Counter
+from pathlib import Path
+
+import docs_qa as dq
+
+from . import Project, UsageError, check
+
+# --------------------------------------------------------------------------- 19. agent-ready findings
+
+# rule prefix -> (why it matters, example of a repair)
+ADVICE = {
+	"SLOP": ("Readers skip or distrust stock phrasing.", "'leverage the cache' -> 'use the cache'"),
+	"STR": ("A repeated sentence shape reads as generated.", "Merge two of the sentences, or cut one."),
+	"DIC": ("A shorter phrase says the same.", "'in order to start' -> 'to start'"),
+	"TY": ("Invisible or unusual characters break search and copying.", "Replace the character with its plain form."),
+	"LINK": ("A dead link strands the reader.", "Point at the file's current path."),
+	"REF": ("The reader will look for something that is not there.", "Name the current file or function."),
+	"NUM": ("A wrong figure is worse than none.", "Run the command and copy its output."),
+	"EX": ("A reader who copies this example gets an error.", "Fix the command or the shown output."),
+	"CLI": ("The command fails as written.", "Use a flag that `--help` lists."),
+	"CLAIM": ("A claim without support invites doubt.", "Link the measurement, or narrow the claim."),
+}
+PRESERVE = "Keep every number, link, code span, quotation, negation and condition."
+
+
+def render_agent(findings: list, root: Path) -> str:
+	lines: dict[Path, list[str]] = {}
+	out = []
+	for finding in sorted(findings, key=lambda f: (str(f.path), f.line, f.rule)):
+		if finding.path not in lines:
+			try:
+				lines[finding.path] = finding.path.read_text(encoding="utf-8").splitlines()
+			except (OSError, UnicodeDecodeError):
+				lines[finding.path] = []
+		text = lines[finding.path][finding.line - 1] if 0 < finding.line <= len(lines[finding.path]) else ""
+		why, example = next((value for prefix, value in ADVICE.items() if finding.rule.startswith(prefix)),
+			("The document breaks a rule of this repository.", f"See docs-qa --explain {finding.rule}."))
+		must = sorted(dq._protected_tokens(text))
+		out.append({"file": dq.rel_path(finding.path, root), "line": finding.line, "column": finding.col,
+			"rule": finding.rule, "severity": finding.severity, "text": text, "problem": finding.message,
+			"why": why, "preserve": must, "instruction": PRESERVE, "example": example})
+	return json.dumps(out, indent=2)
+
+
+# --------------------------------------------------------------------------- 20, 21. verify
+
+CAVEATS = re.compile(r"\b(?:may|might|only|unless|except|if|usually|often|sometimes|approximately|roughly|about"
+	r"|at (?:least|most)|in some cases|experimental|not yet|must|should)\b", re.I)
+SYNONYMS = {
+	"delve": "explore examine investigate dig", "leverage": "harness utilize utilise employ",
+	"utilize": "leverage harness employ", "crucial": "vital essential key critical pivotal",
+	"robust": "resilient solid sturdy strong", "seamless": "smooth frictionless effortless",
+	"comprehensive": "thorough extensive exhaustive complete", "pivotal": "key vital crucial central",
+	"showcase": "highlight demonstrate spotlight exhibit", "underscore": "highlight emphasize stress",
+	"foster": "cultivate nurture promote encourage", "enhance": "boost elevate improve strengthen",
+	"streamline": "simplify optimize", "landscape": "realm arena sphere space", "tapestry": "mosaic fabric",
+	"testament": "proof tribute", "vibrant": "lively dynamic", "facilitate": "enable empower",
+}
+
+
+def joined_paragraphs(text: str) -> list[str]:
+	"""Paragraphs with line breaks removed, so that reflowing text changes nothing."""
+	return [" ".join(block.split()) for block in re.split(r"\n\s*\n", text) if block.strip()]
+
+
+def tokens(text: str) -> Counter:
+	out: Counter = Counter()
+	for block in joined_paragraphs(text):
+		out += dq._protected_tokens(block)
+		out.update(f"link target {target}" for target in re.findall(r"\]\(([^)\s]+)", block))
+	return out
+
+
+def code_blocks(text: str) -> Counter:
+	return Counter(match.group(2) for match in re.finditer(r"^ {0,3}(```+|~~~+)[^\n]*\n(.*?)^ {0,3}\1", text, re.M | re.S))
+
+
+def names(text: str) -> set[str]:
+	"""Capitalised words that do not start a sentence."""
+	out = set()
+	for block in joined_paragraphs(text):
+		if not block.startswith(("#", "|", "```")):
+			out.update(re.findall(r"(?<=[a-z,;] )[A-Z][A-Za-z0-9]+", block))
+	return out
+
+
+def compare(old: str, new: str) -> tuple[list[str], list[str]]:
+	"""(facts the rewrite lost, signs that it only disguised a problem)."""
+	lost = [f"lost {token!r}" + (f" ({count} times)" if count > 1 else "")
+		for token, count in sorted((tokens(old) - tokens(new)).items())]
+	lost += [f"changed or removed a code block starting {block.strip()[:40]!r}" for block in code_blocks(old) - code_blocks(new)]
+	lost_names = sorted(name for name in names(old) if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", new, re.I))
+	lost += [f"lost the name {name!r}" for name in lost_names]
+
+	warnings = []
+	def caveats(text: str) -> Counter:
+		return Counter(match.lower() for match in CAVEATS.findall(" ".join(text.split())))
+	warnings += [f"removed the caveat {word!r}" for word in sorted(caveats(old) - caveats(new))]
+	words_old, words_new = re.findall(r"[a-z]+", old.lower()), re.findall(r"[a-z]+", new.lower())
+	matcher = difflib.SequenceMatcher(a=words_old, b=words_new, autojunk=False)
+	for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+		if tag != "replace":
+			continue
+		for before in words_old[i1:i2]:
+			for stem, others in SYNONYMS.items():
+				if not before.startswith(stem.rstrip("e")):
+					continue
+				swap = next((after for after in words_new[j1:j2]
+					if any(after.startswith(other.rstrip("e")) for other in others.split())), None)
+				if swap:
+					warnings.append(f"swapped {before!r} for the stock synonym {swap!r}")
+	return lost, warnings
+
+
+def read(path: Path) -> str:
+	try:
+		return path.read_text(encoding="utf-8")
+	except (OSError, UnicodeDecodeError) as exc:
+		raise UsageError(f"cannot read {path}: {exc}") from None
+
+
+def verify_main(argv: list[str]) -> int:
+	parser = argparse.ArgumentParser(prog="docs-qa verify",
+		description="Check that a rewrite kept what the original said. Exit 1 if it lost a fact.")
+	parser.add_argument("old", type=Path)
+	parser.add_argument("new", type=Path)
+	parser.add_argument("--strict", action="store_true", help="also fail on swapped synonyms and removed caveats")
+	parser.add_argument("--json", action="store_true")
+	args = parser.parse_args(argv)
+	lost, warnings = compare(read(args.old), read(args.new))
+	if args.json:
+		print(json.dumps({"lost": lost, "warnings": warnings}, indent=2))
+	else:
+		for item in lost:
+			print(f"error: {item}")
+		for item in warnings:
+			print(f"warning: {item}")
+		print(f"docs-qa verify: {len(lost)} losses, {len(warnings)} warnings")
+	return 1 if lost or (args.strict and warnings) else 0
+
+
+# --------------------------------------------------------------------------- 23. house voice
+
+PROFILE = ".docs-qa-voice.json"
+# metric -> smallest spread treated as meaningful
+METRICS = {"sentence_words": 3.0, "paragraph_words": 15.0, "contractions": 5.0, "first_person": 6.0,
+	"second_person": 8.0, "passive": 5.0, "bold": 5.0, "semicolons": 3.0, "list_share": 0.12}
+
+
+def measure(doc) -> dict[str, float] | None:
+	prose = [dq.prose_only(line) for i, line in enumerate(doc.lines)
+		if doc.prose(i) and not line.lstrip().startswith(("#", "|"))]
+	filled = [line for line in prose if line.strip()]
+	text = " ".join(filled)
+	words = len(text.split())
+	if words < 80:
+		return None
+	sentences = [part for part in re.split(r"(?<=[.!?])\s+", text) if part.split()]
+	blocks = [block for block in re.split(r"\n\s*\n", "\n".join(prose)) if block.strip()]
+
+	def rate(pattern: str, source: str = text) -> float:
+		return 1000 * len(re.findall(pattern, source, re.I)) / words
+
+	return {"sentence_words": words / max(1, len(sentences)), "paragraph_words": words / max(1, len(blocks)),
+		"contractions": rate(r"\b\w+(?:n't|'re|'ve|'ll|'d|'m)\b|\bit's\b"), "first_person": rate(r"\b(?:we|our|I|my)\b"),
+		"second_person": rate(r"\b(?:you|your)\b"), "passive": rate(r"\b(?:is|are|was|were|be|been|being)\s+\w+ed\b"),
+		"bold": rate(r"\*\*[^*]+\*\*", " ".join(doc.lines)), "semicolons": rate(r";"),
+		"list_share": sum(bool(re.match(r"\s*(?:[-*+]|\d+\.)\s", line)) for line in filled) / len(filled)}
+
+
+def build_profile(docs: list) -> dict:
+	samples = [values for values in map(measure, docs) if values]
+	if len(samples) < 3:
+		raise UsageError("need at least 3 documents of 80 words or more to learn a voice")
+	profile = {}
+	for name, floor in METRICS.items():
+		values = [sample[name] for sample in samples]
+		middle = statistics.median(values)
+		spread = 1.4826 * statistics.median(abs(value - middle) for value in values)
+		profile[name] = [round(middle, 3), round(max(spread, floor), 3)]
+	return {"documents": len(samples), "metrics": profile}
+
+
+def voice_departures(values: dict, profile: dict) -> list[str]:
+	far = []
+	for name, (middle, spread) in profile["metrics"].items():
+		if name in values and abs(values[name] - middle) / spread > 3:
+			far.append((abs(values[name] - middle) / spread, f"{name.replace('_', ' ')} {values[name]:.3g} (house {middle:.3g})"))
+	far.sort(reverse=True)
+	return [text for _, text in far] if len(far) >= 2 or (far and far[0][0] > 6) else []
+
+
+def _voice_fixture(sentence: str) -> dict:
+	house = {"metrics": {"sentence_words": [6, 3], "second_person": [0, 8], "first_person": [0, 6]}}
+	return {PROFILE: json.dumps(house), "a.md": "# A\n\n" + sentence * 30 + "\n"}
+
+
+@check("voice", {"VOICE001": ("warning", "a document is far from the house voice")},
+	bad=_voice_fixture("You will find that we think you and your team should really see how we work with you every single day. "),
+	good=_voice_fixture("The job runs at night. "))
+def check_voice(project: Project) -> list:
+	path = project.root / str(project.table("voice").get("profile", PROFILE))
+	if not path.is_file():
+		project.warnings.append(f"check 'voice' found no {path.name}; make one with docs-qa learn-voice")
+		return []
+	try:
+		profile = json.loads(path.read_text(encoding="utf-8"))
+		profile["metrics"].items()
+	except (OSError, ValueError, KeyError, AttributeError):
+		raise UsageError(f"{path} is not a voice profile") from None
+	out = []
+	for doc in project.docs:
+		if project.targets is not None and doc.path not in project.targets:
+			continue
+		values = measure(doc)
+		far = voice_departures(values, profile) if values else []
+		if far:
+			out.append(project.finding("VOICE001", doc.path, 1, "unlike the house voice: " + "; ".join(far[:3])))
+	return out
+
+
+def learn_voice_main(argv: list[str]) -> int:
+	parser = argparse.ArgumentParser(prog="docs-qa learn-voice",
+		description="Profile documents that people wrote, for the voice check.")
+	parser.add_argument("paths", nargs="+", type=Path, help="files or directories written by people")
+	parser.add_argument("--root", type=Path, default=Path.cwd())
+	parser.add_argument("-o", "--output", type=Path, help=f"default: ROOT/{PROFILE}")
+	args = parser.parse_args(argv)
+	root = args.root.resolve()
+	files = dq.collect_files(root, [path.resolve() for path in args.paths], [])
+	docs = [dq.parse_document(path, root, read(path)) for path in files]
+	profile = build_profile(docs)
+	output = args.output or root / PROFILE
+	output.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+	print(f"learned a voice from {profile['documents']} documents into {output}")
+	return 0
+
+
+# --------------------------------------------------------------------------- 24. learn from edits
+
+COMMON = set("""a an the and or but if of to in on for with at by from as is are was were be been it this that these
+those not no we you they he she its our your their can will may one all any each more most some than then so such
+use used uses using file files run runs when which what how""".split())
+
+
+def phrases(line: str) -> set[str]:
+	words = re.findall(r"[a-z][a-z'-]*", dq.slop_view(line))
+	out = set()
+	for size in (1, 2, 3):
+		for i in range(len(words) - size + 1):
+			gram = words[i:i + size]
+			if (size == 1 and (len(gram[0]) < 5 or gram[0] in COMMON)) or all(word in COMMON for word in gram):
+				continue
+			out.add(" ".join(gram))
+	return out
+
+
+def mine(log: str, minimum: int) -> list[tuple[str, int, int]]:
+	"""(phrase, times removed, times added) from `git log -p` output split by NUL."""
+	removed: Counter = Counter()
+	added: Counter = Counter()
+	commits: Counter = Counter()
+	for commit in log.split("\0"):
+		out_lines: list[str] = []
+		in_lines: list[str] = []
+		for line in commit.split("\n"):
+			if line.startswith("-") and not line.startswith("---"):
+				out_lines.append(line[1:])
+			elif line.startswith("+") and not line.startswith("+++"):
+				in_lines.append(line[1:])
+		if not out_lines or not in_lines:  # a new or deleted file is not an edit
+			continue
+		before = Counter(phrase for line in out_lines for phrase in phrases(line))
+		after = Counter(phrase for line in in_lines for phrase in phrases(line))
+		gone, came = before - after, after - before
+		removed.update(gone)
+		added.update(came)
+		commits.update(gone.keys())
+	found = [(phrase, count, added[phrase]) for phrase, count in removed.items()
+		if count >= minimum and commits[phrase] >= 2 and count >= 3 * (added[phrase] + 1)]
+	found.sort(key=lambda item: (-item[1], item[0]))
+	kept: list[tuple[str, int, int]] = []
+	for item in found:  # drop a fragment of a longer phrase removed as often
+		if not any(f" {item[0]} " in f" {other[0]} " and other[0] != item[0] and other[1] >= item[1] for other in found):
+			kept.append(item)
+	return kept
+
+
+def learn_edits_main(argv: list[str]) -> int:
+	parser = argparse.ArgumentParser(prog="docs-qa learn-edits",
+		description="Propose slop phrases from what people removed from Markdown in git history.")
+	parser.add_argument("--root", type=Path, default=Path.cwd())
+	parser.add_argument("--max-commits", type=int, default=500)
+	parser.add_argument("--min", type=int, default=3, help="times a phrase must have been removed")
+	parser.add_argument("--author", help="only commits by this author (for example, the human editor)")
+	args = parser.parse_args(argv)
+	command = ["git", "-C", str(args.root), "log", "-p", "--no-color", "--no-ext-diff", "--no-textconv",
+		"--unified=0", "--format=%x00%H", f"--max-count={args.max_commits}"]
+	if args.author:
+		command.append(f"--author={args.author}")
+	result = subprocess.run([*command, "--", "*.md"], capture_output=True, text=True, errors="replace")
+	if result.returncode:
+		raise UsageError(f"git log failed: {result.stderr.strip()[:200]}")
+	found = mine(result.stdout, args.min)[:30]
+	for phrase, gone, came in found:
+		print(f"# removed {gone}, added {came}: {phrase}")
+	if found:
+		print("\n[slop]\nextra = " + json.dumps([item[0] for item in found]))
+		print("# Review before copying: these are proposals, not rules.")
+	else:
+		print("no phrase was removed often enough to propose")
+	return 0

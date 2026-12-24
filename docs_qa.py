@@ -2597,7 +2597,7 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--config", type=Path, help="config file (else pyproject.toml or .docs-qa.toml)")
 	parser.add_argument("--exclude", action="append", default=[], help="extra glob to exclude")
 	parser.add_argument("--strict", action="store_true", help="treat warnings as errors")
-	parser.add_argument("--format", choices=("text", "json", "sarif", "github", "junit"), default="text")
+	parser.add_argument("--format", choices=("text", "json", "sarif", "github", "junit", "agent"), default="text")
 	parser.add_argument("-j", "--jobs", type=int, default=0, help="worker processes for file checks (0 = CPU count for 200+ files, else 1)")
 	parser.add_argument("--changed", action="store_true", help="check Markdown files changed since --base")
 	parser.add_argument("--base", help="git revision for --changed (default: merge-base with origin/main)")
@@ -2765,6 +2765,9 @@ def main(argv: list[str] | None = None) -> int:
 		report = render_github(findings, root)
 	elif args.format == "junit":
 		report = render_junit(findings, root)
+	elif args.format == "agent":
+		from docsqa_ext.writing import render_agent
+		report = render_agent(findings, root)
 	else:
 		report = "" if args.quiet else render_text(findings, root, args.errors_only)
 	if args.output:
