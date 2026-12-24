@@ -2,7 +2,7 @@
 
 A deterministic gate for human-facing Markdown. It checks typography, structure, links, secrets, accessibility and AI slop, and it stops a document before review when something mechanical is wrong.
 
-Standard-library Python. No network unless asked. Seventy-one rules, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch.
+Standard-library Python. No network unless asked. Seventy-two core rules run by default, each with a planted-defect canary, so the gate can prove it still catches what it claims to catch. Everything else is [optional](#optional-features): checks that the documentation is true and usable, help with rewriting, measured precision, and editor and agent integrations.
 
 The documentation site is [nyimbi.github.io/doc-qa](https://nyimbi.github.io/doc-qa/).
 
@@ -177,7 +177,7 @@ Removal is tiered by what can be done without guessing.
 4. Structure and density: `SLOP011` to `SLOP014` point at repeated openings, formulaic headings, vague attribution and slop density. `SLOP020` points at a participle clause tacked on to say why a fact matters (`, highlighting ...`). None of these is rewritten. Deleting sentences automatically is how a rewrite loses meaning; a person edits them.
 5. Statistical watermarks: not removable locally, by design.
 
-The gate never sends text to a model, so every rewrite is deterministic and reviewable. If a model rewrites outside the gate, run docs-qa on the result and it will show whether the markers came back.
+The default run never sends text to a model, so every rewrite above is deterministic and reviewable. If a model rewrites outside the gate, run docs-qa on the result and it will show whether the markers came back. The optional [`rewrite` tool](#writing-help) does that round trip and checks for lost facts.
 
 ### Reader review
 
@@ -233,6 +233,175 @@ Mixed-script words are reported by `XSCRIPT001` and never rewritten: normalising
 
 The research behind these choices, with twelve archived sources, is in [docs/research/ai-slop/REPORT.md](docs/research/ai-slop/REPORT.md). A survey of open-source watermark removal tools, and what docs-qa adopted from it, is in [docs/research/ai-slop/WATERMARKS.md](docs/research/ai-slop/WATERMARKS.md).
 
+## Optional features
+
+The default run is the core rules and nothing else. An optional module is not even imported until you ask for it, so these features cost a normal run no time.
+
+Turn checks on for one run, or for every run in a repository:
+
+```bash
+docs-qa --check refs,versions,terms
+docs-qa --check examples,cli,values --allow-exec
+```
+
+```toml
+[tool.docs-qa]
+enable = ["refs", "versions", "answer"]
+```
+
+Optional checks report through the same formats, severities, ignores and baselines as core rules.
+
+### Truth checks
+
+These compare what a document says with what the repository holds.
+
+| Check | Rules | What it reports |
+|---|---|---|
+| `examples` (needs `--allow-exec`) | `EX001` | A marked example fails, or prints something other than the output shown |
+| `cli` (needs `--allow-exec`) | `CLI001` | A documented flag that `--help` does not list |
+| `values` (needs `--allow-exec`) | `NUM001` | A marked number that differs from its command's output |
+| `refs` | `REF001`, `REF002` | A named file that does not exist; a named function that is not in the code |
+| `versions` | `VER001` | A version in the docs that differs from the package version |
+| `stale` | `STALE001` | A referenced file changed after the paragraph that names it |
+| `conflicts` | `CONF001` | One setting given two default values |
+| `quotes` | `QUOTE001`, `QUOTE002` | A quoted passage that is not in its source, or a source that no longer matches its checksum |
+| `expiry` | `TIME001`, `TIME002` | "Latest" or "currently" with no date; a claim past its recheck date |
+| `absolutes` | `CLAIM002` | "Always", "never" or "fastest" with no test or source beside it |
+
+Markers in the document say what to verify:
+
+````markdown
+<!-- docs-qa: run -->
+```bash
+echo hello
+```
+
+```output
+hello
+```
+
+<!-- docs-qa: value cmd="ls tests/*.py | wc -l" -->
+The suite has 5 test files.
+
+<!-- docs-qa: quote source=sources/paper.txt sha256=1a2b3c4d -->
+> The exact words from the source.
+
+<!-- docs-qa: recheck=2027-06-30 -->
+The current release does not support Windows.
+````
+
+`--allow-exec` runs commands taken from the repository, so use it only on a repository you trust. Each command gets a temporary home, a stripped environment and a timeout. On macOS and Linux it also runs without network access where the system sandbox is available. This limits accidents and is not a security boundary.
+
+`cli` needs the programs listed, and the other settings are optional:
+
+```toml
+[tool.docs-qa.cli.commands]
+docs-qa = "python3 docs_qa.py"
+
+[tool.docs-qa.examples]
+timeout = 30
+
+[tool.docs-qa.refs]
+ignore = ["your_function_name"]
+
+[tool.docs-qa.stale]
+days = 14
+```
+
+### Reader checks
+
+These ask whether a reader can use the page. All are warnings.
+
+| Check | Rules | What it reports |
+|---|---|---|
+| `types` | `TYPE001` | A README, runbook, ADR, API page or report without a section its kind needs |
+| `answer` | `ANS001` | The install step, decision or findings come late |
+| `terms` | `TERM001` | An acronym used before it is expanded |
+| `glossary` | `GLOSS001` | One thing called by two names |
+| `redundancy` | `DUP001` | A paragraph repeated across files |
+| `orphans` | `NAV001`, `NAV002` | A page no README leads to, or one many links away |
+| `cost` | `COST001` | A page that takes too long to read |
+
+```toml
+[tool.docs-qa.types]
+files = { "docs/ops/*.md" = "runbook" }
+
+[tool.docs-qa.terms]
+known = ["SARIF", "SSRF"]
+
+[tool.docs-qa.glossary.terms]
+"access key" = ["API token", "secret key"]
+
+[tool.docs-qa.cost]
+wpm = 230
+minutes = 10
+```
+
+The `reader` tool gives a page to a model that has seen nothing else and asks the questions a newcomer would. An answer counts only when the model quotes a passage that is in the page.
+
+```bash
+docs-qa reader README.md --model llama3.1
+docs-qa reader README.md --model llama3.1 --question "How do I roll back?"
+```
+
+### Writing help
+
+```bash
+docs-qa --format agent                 # each finding with the line, the reason and the facts to keep
+docs-qa verify old.md new.md           # what a rewrite lost: numbers, names, code, caveats
+docs-qa rewrite README.md --model llama3.1          # prints a diff
+docs-qa rewrite README.md --model llama3.1 --write  # applies it
+docs-qa learn-voice docs/              # measure prose that people wrote
+docs-qa --check voice                  # report pages that drift from that profile
+docs-qa learn-edits                    # phrases your editors keep deleting, from git history
+```
+
+`rewrite` sends only the paragraphs with slop findings. It keeps a change only when `verify` finds nothing lost or weakened and the findings go down.
+
+`reader` and `rewrite` talk to an OpenAI-compatible endpoint, by default Ollama at `127.0.0.1:11434`. Set the endpoint with `--endpoint` or `DOCS_QA_MODEL_URL` and the model with `--model` or `DOCS_QA_MODEL`. A key, if needed, comes from `DOCS_QA_MODEL_KEY`. Text stays on your machine unless you pass `--allow-remote-model`, and a repository config file cannot set the endpoint.
+
+### Trust and scores
+
+A rule that is often wrong teaches people to ignore the gate. Label findings on your own documents and the gate reports how often each rule is right.
+
+```bash
+docs-qa label                                       # answer y or n for each finding
+docs-qa precision -o .docs-qa-precision.json        # per-rule precision with a 95% interval
+docs-qa --explain SLOP001                           # includes the measured precision
+docs-qa --demote .docs-qa-precision.json --strict   # weak rules stop failing the build
+docs-qa --scores                                    # integrity, truth, usability and style, 0 to 100
+docs-qa --ratchet .docs-qa-scores.json              # fail when a file scores below its best
+```
+
+A rule is demoted only when it has at least ten labels and even the top of its interval is under 0.7.
+
+### Code, comments and Office files
+
+`--surfaces` applies the slop and typography rules to prose outside Markdown: docstrings, comments, error strings, `.mdx` files and `.docx` paragraphs. Findings come out as `SRF001` warnings at the line in the source file.
+
+```bash
+docs-qa --surfaces src/
+```
+
+### Editors and agents
+
+| Command | What it does |
+|---|---|
+| `docs-qa mcp` | MCP server with `check_text`, `check_file` and `verify` |
+| `docs-qa lsp` | Language server that reports findings as you type |
+| `docs-qa hook` | PostToolUse hook: sends errors in an edited Markdown file back to the coding agent |
+
+None of the three runs repository commands or writes files.
+
+```bash
+claude mcp add docs-qa -- docs-qa mcp
+```
+
+```json
+{"hooks": {"PostToolUse": [{"matcher": "Edit|Write",
+  "hooks": [{"type": "command", "command": "docs-qa hook"}]}]}}
+```
+
 ## Configuration
 
 The gate reads `pyproject.toml` under `[tool.docs-qa]` (or `[tool.docs_qa]`), else `.docs-qa.toml`. Unknown keys produce `CFG001`, so a typo cannot silently switch a policy off.
@@ -269,6 +438,7 @@ Keys:
 | `slop.extra` | Extra stock phrases for `SLOP001` |
 | `slop.max_density` | High-confidence slop markers per 1,000 words that trigger `SLOP014` (default 8) |
 | `baseline` | Default baseline file |
+| `enable` | [Optional checks](#optional-features) to run every time |
 | `links.ttl` | Seconds a cached external result stays valid |
 | `links.allow_hosts` | Hosts exempt from the private-address guard |
 
@@ -315,7 +485,7 @@ A baseline stores a fingerprint per finding: rule, path and message. It never hi
 
 ## Speed and changed files
 
-Files are checked in parallel with `-j` (or `--jobs`): `-j 0` uses one worker per CPU, and runs of 200 files or more do this by default. The engine is deterministic regardless of worker count. On a 5,718-file repository the wall time fell from 93 seconds serial to about 14 seconds with eight workers on the development machine.
+Files are checked in parallel with `-j` (or `--jobs`): `-j 0` uses one worker per CPU, and runs of 200 files or more do this by default. The engine is deterministic regardless of worker count. On the development machine, a 2,000-file tree takes about 14 seconds serial and 3 seconds with eight workers.
 
 `--changed` checks only Markdown files changed since a git base:
 
@@ -353,6 +523,7 @@ docs-qa --root . --statistics
 | `sarif` | GitHub code scanning and other SARIF consumers, with rule metadata and fingerprints |
 | `github` | Workflow annotations (`::error file=...,line=...`) |
 | `junit` | JUnit XML for GitLab, Azure Pipelines and other CI runners |
+| `agent` | JSON for a coding agent: the line, why it fails and which facts to keep |
 
 Machine formats write the report to stdout and the summary to stderr, so piping into a parser is safe.
 
@@ -383,7 +554,7 @@ repos:
 The repository also ships the same hook, so a consumer can point at it directly, and a composite GitHub Action at `action.yml`:
 
 ```yaml
-- uses: nyimbi/doc-qa@v2.8.0
+- uses: nyimbi/doc-qa@v2.9.0
   with:
     root: .
     format: github
@@ -451,7 +622,7 @@ The unit tests live in [tests/test_docs_qa.py](tests/test_docs_qa.py):
 python3 -m unittest discover -s tests -v
 ```
 
-The suite covers the parser, each rule family, configuration, ignore expiry and blocks, baselines, all output formats, fixes, SSRF refusal, parallel determinism, changed-files mode and exit codes. A seeded fuzz test runs 120 generated documents through parse, check and fix, and asserts that fixes are idempotent. When `markdown-it-py` is installed, a differential test compares heading structure with a CommonMark implementation.
+`--canary` also plants a defect for every optional rule. The suite covers the parser, each rule family, configuration, ignore expiry and blocks, baselines, all output formats, fixes, SSRF refusal, parallel determinism, changed-files mode and exit codes. A seeded fuzz test runs 120 generated documents through parse, check and fix, and asserts that fixes are idempotent. When `markdown-it-py` is installed, a differential test compares heading structure with a CommonMark implementation.
 
 ## Adding a rule
 
@@ -468,6 +639,7 @@ Rules keep their ids forever. A rule that changes meaning gets a new id, so exis
 
 | Decision | Reason | Cost |
 |---|---|---|
+| Extras are opt-in | A default run stays fast and behaves as before | You have to know a check exists to turn it on |
 | Standard library only | Runs anywhere, including a locked-down CI image | No CommonMark library and no rich terminal output |
 | Parsed documents | Line numbers and structure that regex cannot provide | A parser to maintain |
 | Phrase-based slop | Predictable and explainable | Misses a well-disguised tell; some words need context |

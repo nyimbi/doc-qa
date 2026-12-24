@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.9.0
+
+Thirty optional features. A default run reports the same findings as before and imports none of the new modules.
+
+Added:
+
+- Truth checks: `examples`, `cli`, `refs`, `values`, `versions`, `stale`, `conflicts`, `quotes`, `expiry`, `absolutes`.
+- Reader checks: `types`, `answer`, `terms`, `glossary`, `redundancy`, `orphans`, `cost`, and the `reader` tool.
+- Writing help: `--format agent`, `verify`, `rewrite`, `learn-voice` with the `voice` check, `learn-edits`.
+- Trust: `label`, `precision`, `--demote`, `--scores`, `--ratchet`.
+- `--surfaces` for code comments, docstrings, error strings, `.mdx` and `.docx`.
+- `mcp`, `lsp` and `hook` commands.
+
+Faster, with identical findings:
+
+- A repository run fell from 0.27s to 0.19s and import time from 66ms to 24ms.
+- 2,000 files fell from 31s to 14s serial and from 9s to 3s in parallel.
+
 ## 2.8.0
 
 Removal no longer damages text, and detection has fewer false positives.
