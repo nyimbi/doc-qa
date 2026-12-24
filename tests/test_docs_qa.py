@@ -192,6 +192,15 @@ class OutputTest(unittest.TestCase):
 		self.assertIn("100%25", line)
 
 
+class QuietTest(unittest.TestCase):
+	def test_quiet_prints_the_summary_and_nothing_else(self):
+		with tempfile.TemporaryDirectory() as tmp:
+			Path(tmp, "a.md").write_text("no heading", encoding="utf-8")
+			done = subprocess.run([sys.executable, str(Path(__file__).parent.parent / "docs_qa.py"),
+				"--root", tmp, "--quiet"], capture_output=True, text=True)
+		self.assertRegex(done.stdout, r"^docs-qa: \d+ errors, \d+ warnings, 1 files in [\d.]+s\n$")
+
+
 class BaselineTest(unittest.TestCase):
 	def test_baseline_suppresses_and_reports_stale(self):
 		with tempfile.TemporaryDirectory() as tmp:

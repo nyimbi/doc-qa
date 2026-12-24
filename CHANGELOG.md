@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- `--quiet` printed nothing. It now prints the summary line, as its help says.
+
 ## 2.9.0
 
 Thirty optional features. A default run reports the same findings as before and imports none of the new modules.

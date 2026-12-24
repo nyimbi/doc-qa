@@ -2821,16 +2821,15 @@ def main(argv: list[str] | None = None) -> int:
 		print(report)
 	if args.statistics and not args.quiet:
 		print(render_statistics(findings))
-	if not args.quiet:
-		summary = (f"docs-qa: {len(errors)} errors, {len(warnings)} warnings, "
-				   f"{stats.get('files', 0)} files in {elapsed:.2f}s")
-		if stats.get("links_checked"):
-			summary += f", {stats['links_checked']} links checked"
-		if stats.get("assets_scanned"):
-			summary += f", {stats['assets_scanned']} assets inspected"
-		if stats.get("fallback"):
-			summary += f", parallel fallback ({stats['fallback']})"
-		print(summary, file=sys.stderr if args.format != "text" or args.json else sys.stdout)
+	summary = (f"docs-qa: {len(errors)} errors, {len(warnings)} warnings, "
+			   f"{stats.get('files', 0)} files in {elapsed:.2f}s")
+	if stats.get("links_checked"):
+		summary += f", {stats['links_checked']} links checked"
+	if stats.get("assets_scanned"):
+		summary += f", {stats['assets_scanned']} assets inspected"
+	if stats.get("fallback"):
+		summary += f", parallel fallback ({stats['fallback']})"
+	print(summary, file=sys.stderr if args.format != "text" or args.json else sys.stdout)
 	machine = sys.stderr if args.format != "text" or args.json else sys.stdout
 	if scores:
 		print(scores, file=machine)
