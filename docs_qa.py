@@ -26,21 +26,14 @@ import hashlib
 import json
 import os
 import re
-import socket
-import subprocess
 import sys
-import tempfile
 import time
 import unicodedata
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from functools import lru_cache
-from difflib import unified_diff
-from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 try:
 	from confusables import CONFUSABLES
@@ -199,8 +192,11 @@ def visible(line: str) -> str:
 	return _visible_cached(line) if len(line) <= 2000 else _visible(line)
 
 
+MARKUP = re.compile(r"[`*_~]")
+
+
 def prose_only(line: str) -> str:
-	return re.sub(r"[`*_~]", "", visible(line))
+	return MARKUP.sub("", visible(line))
 
 
 QUOTED = re.compile(r"\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d")
@@ -317,6 +313,8 @@ def _emoji_joined(text: str, char: str) -> bool:
 
 
 def invisible_char(text: str) -> str | None:
+	if text.isascii():
+		return None
 	for char in text:
 		code = ord(char)
 		if code in BIDI or code in TAG_RANGE or code in VARIATION:
@@ -732,7 +730,7 @@ def r_ty006(doc: Doc, ctx) -> list[Finding]:
 def r_ty007(doc: Doc, ctx) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
-		if not doc.prose(i):
+		if line.isascii() or not doc.prose(i):
 			continue
 		for char in visible(line):
 			if ord(char) in UNUSUAL_SPACE:
@@ -793,7 +791,22 @@ def _alternation(phrases: tuple[str, ...]) -> re.Pattern:
 	parts = sorted({phrase for phrase in phrases if phrase}, key=len, reverse=True)
 	if not parts:
 		return re.compile(r"(?!x)x")
-	return re.compile("|".join(re.escape(part) for part in parts), re.I)
+	# A trie finds the same longest match as a length-ordered alternation, several times faster.
+	trie: dict = {}
+	for part in parts:
+		node = trie
+		for char in part:
+			node = node.setdefault(char, {})
+		node[""] = {}
+
+	def build(node: dict) -> str:
+		branches = [re.escape(char) + build(child) for char, child in node.items() if char]
+		if not branches:
+			return ""
+		body = branches[0] if len(branches) == 1 else "(?:" + "|".join(branches) + ")"
+		return f"(?:{body})?" if "" in node else body
+
+	return re.compile(build(trie), re.I)
 
 
 @lru_cache(maxsize=64)
@@ -825,6 +838,8 @@ CHATBOT_RE = _alternation(tuple([
 def r_ty010(doc: Doc, ctx) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
+		if line.isascii():
+			continue
 		for char in line:
 			if ord(char) in BIDI:
 				out.append(emit(doc, "TY010", i + 1, f"bidirectional control U+{ord(char):04X}"))
@@ -837,6 +852,8 @@ def r_ty010(doc: Doc, ctx) -> list[Finding]:
 def r_ty011(doc: Doc, ctx) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
+		if line.isascii():
+			continue
 		for char in line:
 			if ord(char) in TAG_RANGE:
 				out.append(emit(doc, "TY011", i + 1, "Unicode tag character; it can carry hidden text"))
@@ -849,7 +866,7 @@ def r_ty011(doc: Doc, ctx) -> list[Finding]:
 def r_ty012(doc: Doc, ctx) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
-		if not doc.prose(i):
+		if line.isascii() or not doc.prose(i):
 			continue
 		for j, char in enumerate(line):
 			if ord(char) not in VARIATION:
@@ -1207,6 +1224,19 @@ def r_a11y003(doc: Doc, ctx) -> list[Finding]:
 			for table in doc.tables for k in table.empty_header]
 
 
+@lru_cache(maxsize=4096)
+def _listing(directory: str, mtime_ns: int) -> tuple[frozenset[str], frozenset[str]]:
+	names = frozenset(os.listdir(directory))
+	return names, frozenset(name.lower() for name in names)
+
+
+def _entries(directory: Path) -> tuple[frozenset[str], frozenset[str]]:
+	try:
+		return _listing(str(directory), os.stat(directory).st_mtime_ns)
+	except OSError:
+		return frozenset(), frozenset()
+
+
 def _resolution(doc: Doc, target: str, ctx) -> tuple[str, str]:
 	"""Classify a link target: external, mailto, anchor, ok, missing, case, outside, skip."""
 	target = target.strip()
@@ -1232,11 +1262,11 @@ def _resolution(doc: Doc, target: str, ctx) -> tuple[str, str]:
 		return ("outside", "")
 	if not resolved.exists():
 		parent, name = resolved.parent, resolved.name
-		if parent.is_dir() and any(entry.name.lower() == name.lower() for entry in parent.iterdir()):
+		if name.lower() in _entries(parent)[1]:
 			return ("case", "")
 		return ("missing", "")
 	parent = resolved.parent
-	if parent.is_dir() and resolved.name not in {entry.name for entry in parent.iterdir()}:
+	if parent.is_dir() and resolved.name not in _entries(parent)[0]:
 		return ("case", "")
 	if anchor and resolved.suffix.lower() == ".md":
 		target_doc = ctx.parse(resolved)
@@ -1669,6 +1699,9 @@ def expired_directives(doc: Doc, directives: list[IgnoreDirective]) -> list[Find
 
 
 def url_allowed(url: str, allow_hosts: set[str]) -> tuple[bool, str]:
+	import socket
+	from ipaddress import ip_address
+
 	try:
 		parts = urlsplit(url)
 	except ValueError:
@@ -1704,23 +1737,30 @@ def url_allowed(url: str, allow_hosts: set[str]) -> tuple[bool, str]:
 	return True, ""
 
 
-class _GuardedRedirect(HTTPRedirectHandler):
-	def __init__(self, allow_hosts: set[str]):
-		super().__init__()
-		self.allow_hosts = allow_hosts
+def _opener(allow_hosts: set[str]):
+	from urllib.request import HTTPRedirectHandler, build_opener
 
-	def redirect_request(self, req, fp, code, msg, headers, newurl):
-		ok, why = url_allowed(newurl, self.allow_hosts)
-		if not ok:
-			raise ValueError(f"redirect refused: {why}")
-		return super().redirect_request(req, fp, code, msg, headers, newurl)
+	class _GuardedRedirect(HTTPRedirectHandler):
+		def __init__(self, allow_hosts: set[str]):
+			super().__init__()
+			self.allow_hosts = allow_hosts
+
+		def redirect_request(self, req, fp, code, msg, headers, newurl):
+			ok, why = url_allowed(newurl, self.allow_hosts)
+			if not ok:
+				raise ValueError(f"redirect refused: {why}")
+			return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+	return build_opener(_GuardedRedirect(allow_hosts))
 
 
 def check_url(url: str, timeout: float, allow_hosts: set[str]) -> dict:
 	ok, why = url_allowed(url, allow_hosts)
 	if not ok:
 		return {"status": "blocked", "code": why, "at": time.time()}
-	opener = build_opener(_GuardedRedirect(allow_hosts))
+	from urllib.request import Request
+
+	opener = _opener(allow_hosts)
 	headers = {"User-Agent": f"docs-qa/{VERSION} (+link check)", "Accept": "*/*"}
 	code = None
 	for method in ("HEAD", "GET"):
@@ -1792,6 +1832,8 @@ def external_results(urls: list[str], cfg: Config, refresh: bool, timeout: float
 		if wait:
 			time.sleep(wait)
 		return url, check_url(url, timeout, cfg.allow_hosts)
+
+	from concurrent.futures import ThreadPoolExecutor, as_completed
 
 	with ThreadPoolExecutor(max_workers=8) as pool:
 		futures = [pool.submit(run, url) for url in todo]
@@ -1909,7 +1951,9 @@ def check_one(path_text: str, root_text: str, cfg: Config) -> list[dict]:
 
 
 def changed_files(root: Path, base: str | None) -> tuple[list[Path] | None, str]:
-	def git(*args: str) -> subprocess.CompletedProcess:
+	import subprocess
+
+	def git(*args: str):
 		return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
 	if git("rev-parse", "--is-inside-work-tree").returncode != 0:
 		return None, f"not a git repository: {root}"
@@ -1986,6 +2030,8 @@ def run(root: Path, files: list[Path], cfg: Config, links: bool, refresh: bool,
 	if jobs > 1 and not links and len(files) > 1:
 		rows: list[dict] = []
 		try:
+			from concurrent.futures import ProcessPoolExecutor
+
 			with ProcessPoolExecutor(max_workers=jobs) as pool:
 				for part in pool.map(check_one, [str(p) for p in files], [str(root)] * len(files),
 						[cfg] * len(files), chunksize=8):
@@ -2325,6 +2371,7 @@ def _strip_metadata_lines(doc: Doc, lines: list[str]) -> list[str]:
 # --------------------------------------------------------------------------- output
 
 
+@lru_cache(maxsize=8192)
 def rel_path(path: Path, root: Path) -> str:
 	for candidate in (root.resolve(), root):
 		try:
@@ -2471,6 +2518,8 @@ CANARY_LINKS = {
 def canary() -> int:
 	failures: list[str] = []
 	clean = "# Clean document\n\nA short paragraph with [the clean target](clean.md).\n"
+	import tempfile
+
 	with tempfile.TemporaryDirectory() as tmp:
 		root = Path(tmp)
 		(root / "clean.md").write_text("# Clean target\n\nText.\n", encoding="utf-8")
@@ -2639,6 +2688,8 @@ def main(argv: list[str] | None = None) -> int:
 				if changes and new_text != text:
 					changed += 1
 					if args.diff:
+						from difflib import unified_diff
+
 						sys.stdout.writelines(unified_diff(
 							text.splitlines(keepends=True), new_text.splitlines(keepends=True),
 							fromfile=str(path), tofile=f"{path} (fixed)"))
