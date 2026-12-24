@@ -48,7 +48,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
 	tomllib = None
 
-VERSION = "2.9.0"
+VERSION = "2.9.1"
 TODAY = date.today()
 
 DEFAULT_EXCLUDES = [
