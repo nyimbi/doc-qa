@@ -44,7 +44,7 @@ The implementation search covered the existing tools in this repository (`docs_q
 
 ## Sources
 
-All sources are archived under `docs/research/sources/` with raw bytes, a text conversion, two located passages and a sha256. The registry is `docs/research/sources.yaml`.
+All sources are archived under `docs/research/sources/` with two located passages and a sha256. Raw bytes and text conversions are committed too, except for arXiv papers, which stay local. The registry is `docs/research/sources.yaml`.
 
 | Source | Kind | Grade | What it supports |
 |---|---|---|---|

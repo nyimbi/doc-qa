@@ -1,6 +1,6 @@
 # Source archive index
 
-Manifest for `docs/research/sources.yaml`. Every source has raw bytes, a text conversion and a located extract; sha256 is over the raw bytes.
+Manifest for `docs/research/sources.yaml`. Every source has raw bytes, a text conversion and a located extract; sha256 is over the raw bytes. For arXiv papers only the extract and the sha256 are in the repository: the raw file and its text conversion are gitignored, because arXiv's default licence does not grant redistribution. Fetch the paper from the extract's URL and compare the sha256.
 
 | Source id | sha256 (short) | bytes | tier | kind | credibility | raw | extract | informed |
 |---|---|---:|---|---|---|---|---|---|
