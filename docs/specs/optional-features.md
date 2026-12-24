@@ -67,7 +67,7 @@ set.
 | 14 | `glossary` | GLOSS001: a banned synonym or a second spelling of one name |
 | 15 | `redundancy` | DUP001: a paragraph repeated across files, naming the copy to keep |
 | 16 | `orphans` | NAV001: no path from a README. NAV002: more than three links away |
-| 17 | `cost` | COST001 (note): reading time over the limit, with the sections to cut first |
+| 17 | `cost` | COST001: reading time over the limit, with the sections to cut first |
 | 18 | tool `reader` | A model answers reader questions from the document alone. Advisory: exit 0 |
 
 ### Does it improve the writing?

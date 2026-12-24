@@ -1,3 +1,7 @@
-"""Tool name table. Modules are imported when their tool runs."""
+"""Tool name table. A tool's module is imported when the tool runs."""
 
 from . import TOOLS
+
+TOOLS.update({
+	"reader": "model:reader_main",
+})
