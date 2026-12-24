@@ -80,6 +80,12 @@ What the data supports:
 
 What is still missing: a corpus of editor-judged documentation, with slop and clean labels, large enough to tune density and weights. Shaib et al. is the closest and its data is not released yet.
 
+## Base rate and controls (2026-12-24)
+
+SlopBench at 120 words or more is about 96% AI, so a precision of 1.0 or 0.997 there is close to what flagging at random would give. Read the false-positive rate on the human controls instead. The tables above keep the precision columns as printed by `calibrate.py`.
+
+Two further checks, not produced by `calibrate.py`, are in [../docs/research/ai-slop/METHODS.md](../docs/research/ai-slop/METHODS.md): flag rates on 152 pre-assistant technical documentation pages, and coverage of the LAMP writer edits.
+
 ## Resolution
 
 Decision made 2026-12-22 for the 2.6 line: `slop.max_density` stays at 8. The open calibration question is closed until a documentation corpus exists.

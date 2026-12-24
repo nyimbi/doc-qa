@@ -40,7 +40,7 @@ Assumptions: Markdown files in a repository, UTF-8, visible text must keep its m
 
 Queries were Boolean and source-led: slop definitions and style guides; watermark schemes and their detection; watermark removal and paraphrase attacks; detector bias; Unicode security and default-ignorable characters; content provenance specifications. Inclusion: primary papers, standards, or a maintained field guide; public full text; a claim that bears on a local Markdown gate. Exclusion: vendor detection products, listicles, and any source that only restates another.
 
-The implementation search covered the existing tools in this repository (`docs_qa.py`, `text_hygiene.py`) and the rule set they already ship. An external search for off-the-shelf Markdown watermark removers was not run; the standards and papers already bound what is possible.
+The implementation search covered the existing tools in this repository (`docs_qa.py`, `text_hygiene.py`) and the rule set they already ship. A later GitHub search read open-source watermark and slop tools (`WATERMARKS.md`, `METHODS.md`). The second round, on detection and removal methods and the measurements behind 2.8.0, is in [METHODS.md](METHODS.md).
 
 ## Sources
 
@@ -60,6 +60,12 @@ All sources are archived under `docs/research/sources/` with raw bytes, a text c
 | `src-slop-tagchars` | regulator | n/a | Default-ignorable characters (F-SLOP-07) |
 | `src-slop-synthid` | paper | self_reported, vendor | Production watermark (F-SLOP-10) |
 | `src-slop-c2pa` | regulator | n/a | Signed provenance manifests (F-SLOP-09) |
+| `src-slop-lamp` | paper | self_reported | Writer edits of model prose (F-SLOP-13, 14, 20) |
+| `src-slop-reinhart` | paper | self_reported | Grammatical style of models (F-SLOP-15) |
+| `src-slop-kobak` | paper | self_reported | Excess vocabulary (F-SLOP-16) |
+| `src-slop-shaib` | paper | self_reported | Slop taxonomy and its limits (F-SLOP-17) |
+| `src-slop-antislop`, `src-slop-pasta` | paper | self_reported | Generation-side removal (F-SLOP-18) |
+| `src-slop-slopbench` | paper | self_reported | Surface slop as its own axis (F-SLOP-19) |
 
 ## Decisions
 

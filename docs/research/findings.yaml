@@ -60,3 +60,52 @@ findings:
   sources: [src-slop-definition, src-slop-signs]
   strength: reported
   status: supported
+- id: F-SLOP-13
+  statement: Lexical and pattern rules reach little of what professional editors change in model prose; under 10% of LAMP writer edits contain a docs-qa marker in any substantive category.
+  sources:
+  - src-slop-lamp
+  strength: measured
+  status: supported
+- id: F-SLOP-14
+  statement: Deterministic phrase substitution is not a proxy for editing; replaced spans overlapped writer edits at about the base rate of edited characters.
+  sources:
+  - src-slop-lamp
+  strength: measured
+  status: supported
+- id: F-SLOP-15
+  statement: Instruction-tuned models overuse present participial clauses; a narrow comma-participle pattern separates AI from human news in our run.
+  sources:
+  - src-slop-reinhart
+  strength: measured
+  status: supported
+- id: F-SLOP-16
+  statement: Excess style-word frequency estimates LLM use in a population and is not a per-document verdict.
+  sources:
+  - src-slop-kobak
+  strength: reported
+  status: supported
+- id: F-SLOP-17
+  statement: Human slop judgements are partly subjective and automated measurement remains open.
+  sources:
+  - src-slop-shaib
+  strength: reported
+  status: supported
+- id: F-SLOP-18
+  statement: Generation-side methods (backtracking sampler, preference fine-tuning, activation ablation) reduce slop in a model and do not apply to an existing document.
+  sources:
+  - src-slop-antislop
+  - src-slop-pasta
+  strength: reported
+  status: supported
+- id: F-SLOP-19
+  statement: Surface slop is measurable separately from truth, reasoning, coherence and usefulness.
+  sources:
+  - src-slop-slopbench
+  strength: reported
+  status: supported
+- id: F-SLOP-20
+  statement: An automatic edit is safe to apply only if protected content survives it; code, URLs, numbers, quotes and negations are checkable without a model.
+  sources:
+  - src-slop-lamp
+  strength: measured
+  status: supported

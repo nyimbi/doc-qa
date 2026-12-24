@@ -216,3 +216,129 @@ sources:
   used_in: []
   claims:
   - 'C2PA records provenance as signed manifests attached to assets, so an asset can carry assertions about its origin and edits; verification needs the manifest and trust anchors, and removal is not proof of authorship.'
+- id: src-slop-lamp
+  stale: false
+  title: 'Can AI writing be salvaged? Mitigating idiosyncrasies through edits (Chakrabarty et al., CHI 2025)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2409.14509
+  fetched: '2026-12-24'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-lamp.md
+  raw: docs/research/sources/raw/src-slop-lamp.pdf
+  markdown: docs/research/sources/md/src-slop-lamp.md
+  sha256: 4b7636ab4229d779deb2ac4c1aa274c581a686f6f75b8ec84331e0da88dd931a
+  bytes: 7934052
+  used_in: []
+  claims:
+  - 'Professional writers edited 1,057 LLM paragraphs under a seven-category taxonomy of idiosyncrasies; no model family in the study wrote better than the others.'
+- id: src-slop-reinhart
+  stale: false
+  title: 'Do LLMs write like humans? Variation in grammatical and rhetorical styles (Reinhart et al.)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2410.16107
+  fetched: '2026-12-24'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-reinhart.md
+  raw: docs/research/sources/raw/src-slop-reinhart.pdf
+  markdown: docs/research/sources/md/src-slop-reinhart.md
+  sha256: bca1d91b514183a7338a86e16bcefc930e12d7fed30a8a533bc1f030a4a78ed4
+  bytes: 2521852
+  used_in: []
+  claims:
+  - 'Instruction-tuned models use present participial clauses and nominalisations more than human writers do.'
+- id: src-slop-kobak
+  stale: false
+  title: 'Delving into LLM-assisted writing in biomedical publications through excess vocabulary (Kobak et al.)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2406.07016
+  fetched: '2026-12-24'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-kobak.md
+  raw: docs/research/sources/raw/src-slop-kobak.pdf
+  markdown: docs/research/sources/md/src-slop-kobak.md
+  sha256: d2745796e15667fed5a6466d7e10a8facd576e70b29dfacc7e00edd07e514d31
+  bytes: 4895511
+  used_in: []
+  claims:
+  - 'Excess style-word frequency in PubMed abstracts gives a lower bound on LLM-processed text at population level, not a per-document verdict.'
+- id: src-slop-shaib
+  stale: false
+  title: 'Measuring AI slop in text (Shaib et al.)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2509.19163
+  fetched: '2026-12-24'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-shaib.md
+  raw: docs/research/sources/raw/src-slop-shaib.pdf
+  markdown: docs/research/sources/md/src-slop-shaib.md
+  sha256: 71316df319fd1a8088eb020ddac5f8e7cc72272d78632c8418f0bca6e740536b
+  bytes: 1382216
+  used_in: []
+  claims:
+  - 'Binary slop judgements by annotators are subjective to a degree and fully automated measurement remains open.'
+- id: src-slop-antislop
+  stale: false
+  title: 'Antislop: identifying and eliminating repetitive patterns in language models (Paech et al.)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2510.15061
+  fetched: '2026-12-24'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-antislop.md
+  raw: docs/research/sources/raw/src-slop-antislop.pdf
+  markdown: docs/research/sources/md/src-slop-antislop.md
+  sha256: e20e46fa115451aeb39fd4ba36a2956746f58d3bea1208f59e43e3b9bf694711
+  bytes: 1023691
+  used_in: []
+  claims:
+  - 'Slop can be suppressed at generation time (backtracking sampler, token preference fine-tuning); this acts on a model, not on an existing document.'
+- id: src-slop-pasta
+  stale: false
+  title: 'Measuring, localizing, and reducing the AI-like writing style of post-trained LLMs (Anand et al.)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2605.30526
+  fetched: '2026-12-24'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-pasta.md
+  raw: docs/research/sources/raw/src-slop-pasta.pdf
+  markdown: docs/research/sources/md/src-slop-pasta.md
+  sha256: 7e50e7ff820855df27e609d3023e1f489cb6ddfd526fc03403ade8943bc01733
+  bytes: 2040620
+  used_in: []
+  claims:
+  - 'Post-training shifts text toward detector-visible style, and activation ablation lowers detection rates.'
+- id: src-slop-slopbench
+  stale: false
+  title: 'SlopBench: how well can we rank language models by slop? (Roongta et al.)'
+  publisher: 'arXiv'
+  url: https://arxiv.org/abs/2609.33905
+  fetched: '2026-12-24'
+  tier: T1
+  kind: paper
+  publisher_sells: false
+  credibility: 0.55
+  archive: docs/research/sources/src-slop-slopbench.md
+  raw: docs/research/sources/raw/src-slop-slopbench.pdf
+  markdown: docs/research/sources/md/src-slop-slopbench.md
+  sha256: 7b1582c05ad44cd58ffd963c2508c57f377e0cac0187c1e3f478cbe60639bc8d
+  bytes: 340292
+  used_in: []
+  claims:
+  - 'Countable surface slop is a separate axis from truth, reasoning, coherence and usefulness.'

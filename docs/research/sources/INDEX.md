@@ -16,3 +16,10 @@ Manifest for `docs/research/sources.yaml`. Every source has raw bytes, a text co
 | src-slop-tagchars | d951c7cf4f69 | 293585 | T1 | regulator | 0.9 | src-slop-tagchars.html | src-slop-tagchars.md | AI slop research |
 | src-slop-synthid | 60e4a83fd6fb | 431786 | T1 | paper | 0.55 | src-slop-synthid.html | src-slop-synthid.md | AI slop research |
 | src-slop-c2pa | ff2a76b8226a | 7645779 | T1 | regulator | 0.85 | src-slop-c2pa.pdf | src-slop-c2pa.md | AI slop research |
+| src-slop-lamp | 4b7636ab4229 | 7934052 | T1 | paper | 0.55 | src-slop-lamp.pdf | src-slop-lamp.md | AI slop research |
+| src-slop-reinhart | bca1d91b5141 | 2521852 | T1 | paper | 0.55 | src-slop-reinhart.pdf | src-slop-reinhart.md | AI slop research |
+| src-slop-kobak | d2745796e156 | 4895511 | T1 | paper | 0.55 | src-slop-kobak.pdf | src-slop-kobak.md | AI slop research |
+| src-slop-shaib | 71316df319fd | 1382216 | T1 | paper | 0.55 | src-slop-shaib.pdf | src-slop-shaib.md | AI slop research |
+| src-slop-antislop | e20e46fa1154 | 1023691 | T1 | paper | 0.55 | src-slop-antislop.pdf | src-slop-antislop.md | AI slop research |
+| src-slop-pasta | 7e50e7ff8208 | 2040620 | T1 | paper | 0.55 | src-slop-pasta.pdf | src-slop-pasta.md | AI slop research |
+| src-slop-slopbench | 7b1582c05ad4 | 340292 | T1 | paper | 0.55 | src-slop-slopbench.pdf | src-slop-slopbench.md | AI slop research |

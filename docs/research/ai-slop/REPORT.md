@@ -84,7 +84,7 @@ A documentation gate should therefore gate the document, not the author: does it
 | Find stock phrases, filler, chatbot residue | Yes, as style markers | SLOP001 to SLOP010 |
 | Find invisible carriers | Yes, by code point | TY006, TY010, TY011, TY012 |
 | Remove carriers safely | Yes, with emoji exceptions | `--fix`, `--strip-watermarks` |
-| Find structure, density and sentence-shape markers | Yes, as warnings | SLOP011 to SLOP019 |
+| Find structure, density and sentence-shape markers | Yes, as warnings | SLOP011 to SLOP020 |
 | Report mixed-script words and lookalike links | Yes, as a warning | XSCRIPT001, XSCRIPT002 |
 | Detect metadata in linked images and PDFs | Yes, markers only | `--assets` |
 | Report tool metadata | Yes | META001, META002 |
@@ -98,14 +98,14 @@ A documentation gate should therefore gate the document, not the author: does it
 
 ## 9. What changed in docs-qa
 
-The research became 71 rules, a set of removal modes and a set of explicit refusals.
+The research became 72 rules, a set of removal modes and a set of explicit refusals.
 
 Slop detection and removal:
 
 - Phrase lists split into errors, warnings and context-dependent words, with quoted and code text skipped.
 - `SLOP011` repeated sentence openings, `SLOP012` formulaic headings, `SLOP013` vague attribution, `SLOP014` density per 1,000 words with the worst paragraph located.
-- `SLOP015` uniform sentence lengths, `SLOP016` hedging density, `SLOP017` nominalisation density, `SLOP018` long sentences, `SLOP019` repeated phrases.
-- `--fix` for filler and chatbot artifacts, `--rewrite-slop` for neutral replacements of stock words, `--slop-score` for density on every document, `--slop-review` for a paragraph profile and the reader test.
+- `SLOP015` uniform sentence lengths, `SLOP016` hedging density, `SLOP017` nominalisation density, `SLOP018` long sentences, `SLOP019` repeated phrases, `SLOP020` inflating participle clauses.
+- `--fix` for filler and whole chatbot sentences, `--rewrite-slop` for plain replacements of marketing words, both refusing an edit that changes code, URLs, numbers, quotes or negations, `--slop-score` for density on every document, `--slop-review` for a paragraph profile and the reader test.
 
 Carriers and provenance:
 
@@ -120,6 +120,8 @@ Calibration and scope:
 - `bench/fetch_slopbench.py`, `fetch_slopfinder.py` and `calibrate.py` measure the rules against the available corpora. The density default is resolved at 8, precision-first, with a named re-open trigger.
 - The scope contract in `WATERMARKS.md` fixes what the gate will and will not do: it removes carriers and text metadata, detects asset metadata, and refuses statistical detection, binary rewriting, image forensics and authorship verdicts.
 
+On professionally edited model prose the rules reach under 10% of what the writers changed, so a clean run is far from an edited document. [METHODS.md](METHODS.md) gives the measurements.
+
 ## 10. Disputes and unknowns
 
 - The robustness of SynthID and similar schemes outside vendor evaluations is unknown.
@@ -130,7 +132,7 @@ Calibration and scope:
 
 ## Further reading
 
-The twelve archived sources are the reading list, each with two located passages:
+The nineteen archived sources are the reading list, each with two located passages:
 
 - `src-slop-signs`, `src-slop-definition` for the style markers and the effect-based definition.
 - `src-slop-kgw`, `src-slop-synthid` for statistical watermarking.
@@ -138,3 +140,5 @@ The twelve archived sources are the reading list, each with two located passages
 - `src-slop-bias` for detector error against human writers.
 - `src-slop-confusables`, `src-slop-tagchars` for Unicode carriers and scripts.
 - `src-slop-c2pa` for signed provenance.
+- `src-slop-lamp`, `src-slop-reinhart`, `src-slop-kobak`, `src-slop-shaib`, `src-slop-slopbench` for how slop is judged and measured.
+- `src-slop-antislop`, `src-slop-pasta` for removal at generation time.
