@@ -10,4 +10,7 @@ TOOLS.update({
 	"learn-edits": "writing:learn_edits_main",
 	"label": "trust:label_main",
 	"precision": "trust:precision_main",
+	"mcp": "serve:mcp_main",
+	"lsp": "serve:lsp_main",
+	"hook": "serve:hook_main",
 })

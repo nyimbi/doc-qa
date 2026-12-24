@@ -1599,7 +1599,7 @@ CONFIG_KEYS = {"exclude", "ignore", "strict", "rules", "slop", "baseline", "link
 	"cost", "redundancy", "terms", "voice", "reader", "surfaces"}
 # Rule ids owned by optional checks; an ignore for one is not "unused" when its check is off.
 OPTIONAL_PREFIXES = ("EX0", "CLI0", "REF0", "NUM0", "VER0", "STALE0", "CONF0", "QUOTE0", "TIME0", "CLAIM002",
-	"TYPE0", "ANS0", "TERM0", "GLOSS0", "DUP0", "NAV0", "COST0", "VOICE0")
+	"TYPE0", "ANS0", "SRF0", "TERM0", "GLOSS0", "DUP0", "NAV0", "COST0", "VOICE0")
 # Tools run as `docs-qa NAME ...`; a directory with one of these names is checked as `./NAME`.
 TOOL_NAMES = ("verify", "rewrite", "reader", "learn-voice", "learn-edits", "label", "precision", "mcp", "lsp", "hook")
 
@@ -2644,6 +2644,8 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--canary", action="store_true", help="prove every rule catches a planted defect")
 	parser.add_argument("--check", metavar="NAMES", help="also run these optional checks (comma separated)")
 	parser.add_argument("--allow-exec", action="store_true", help="let checks run commands from this repository")
+	parser.add_argument("--surfaces", action="store_true",
+		help="also check docstrings, comments, error strings, .mdx and .docx (same as --check surfaces)")
 	parser.add_argument("--demote", type=Path, metavar="FILE", help="lower rules that a precision file shows to be weak")
 	parser.add_argument("--scores", action="store_true", help="print integrity, truth, usability and style scores")
 	parser.add_argument("--ratchet", type=Path, metavar="FILE", help="fail when a file's score drops below its recorded best")
@@ -2744,11 +2746,17 @@ def main(argv: list[str] | None = None) -> int:
 
 		findings, stats = run(root, files, cfg, args.links, args.refresh, args.timeout, args.rate,
 			args.max_links, jobs, assets=args.assets, review=args.slop_review)
+	if args.surfaces:
+		args.check = f"{args.check},surfaces" if args.check else "surfaces"
 	if not args.stdin and (args.check or cfg.raw.get("enable")):
 		import docsqa_ext
 		try:
 			explicit, configured = docsqa_ext.enabled_names(cfg, args.check)
 			narrowed = files if args.paths or args.changed else None
+			if narrowed is not None:  # checks on other file types still honour the paths given
+				others = changed if args.changed else [Path(p) for p in args.paths]
+				narrowed = narrowed + [f.resolve() for p in others for f in (p.rglob("*") if p.is_dir() else [p])
+					if f.is_file() and f.suffix.lower() != ".md"]
 			project = docsqa_ext.Project(root, cfg, narrowed, args.allow_exec)
 			findings += docsqa_ext.apply_checks(project, explicit, configured)
 		except docsqa_ext.UsageError as exc:
