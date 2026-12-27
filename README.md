@@ -18,6 +18,7 @@ It is not a prose judge. Where judgement is needed, a rule raises a finding and 
 - Dependency free. Python 3.11 or newer and nothing else, so any project can run it from a checkout.
 - Parsed, not guessed. Headings, fences, tables and links come from a parser with line numbers, not from regular expressions over raw text.
 - Self-verifying. Every rule carries a canary document that must trigger it, plus a clean document that must produce nothing.
+- Typed. The package and its tests pass `pyrefly` at the strict preset, and CI runs that check. An editor can follow every function's arguments and return value from the annotations.
 - Quiet by default. Warnings do not fail a build unless the repository asks with `--strict`.
 - Honest about scope. The gate proves facts about files. It does not prove that a claim is true.
 
@@ -658,6 +659,7 @@ Rules keep their ids forever. A rule that changes meaning gets a new id, so exis
 | External checks opt-in | A build should not fail because a site is down | Link rot is only caught when the flag is used |
 | Baseline support | Adoption is possible in a large repository | A baseline can hide old problems if it is never reviewed |
 | No cache for parsing | A Markdown file is cheap to read | Large trees cost more time |
+| Checked types | The parser, the rule registry and the fixes are edited often, and a type error is cheaper to see before a run than after | Annotations to keep in step with the code; the checker is a development tool, not a dependency |
 
 The gate does not judge whether a document is true, well argued or well designed. It removes the mechanical reasons a reader would stop trusting it.
 
@@ -682,6 +684,8 @@ uvx pyrefly check
 ```
 
 `pyrefly.toml` asks for the strict preset over the whole repository, tests included; the check reports nothing. The checker is a development tool. The package still installs with no dependencies.
+
+CI runs the suite, the canary, the gate on this repository and the site check on Python 3.11, 3.12 and 3.13, then `pyrefly check` on 3.13.
 
 Before a release:
 
