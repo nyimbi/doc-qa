@@ -678,13 +678,16 @@ Requirements: Python 3.11 or newer. No third-party packages.
 python3 -m unittest discover -s tests -v
 python3 docs_qa.py --canary
 python3 docs_qa.py --root . --strict
+uvx pyrefly check
 ```
+
+`pyrefly.toml` asks for the strict preset over the whole repository, tests included; the check reports nothing. The checker is a development tool. The package still installs with no dependencies.
 
 Before a release:
 
 1. Update the version in `pyproject.toml` and `VERSION`, then tag the release.
 2. Add a [CHANGELOG.md](CHANGELOG.md) entry.
-3. Run the three commands above on Python 3.11, 3.12 and 3.13.
+3. Run the four commands above on Python 3.11, 3.12 and 3.13.
 4. Build and install the wheel in a clean environment, then run `docs-qa --version`.
 
 The source is tab-indented, matching the house Python style. The tool itself has no runtime configuration beyond the command line and the repository config file.

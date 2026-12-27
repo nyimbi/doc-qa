@@ -14,8 +14,7 @@ import docsqa_ext
 from docsqa_ext import surfaces, writing
 
 
-class Base(unittest.TestCase):
-	setUp, tearDown, write, rules = (getattr(test_truth.Optional, name) for name in ("setUp", "tearDown", "write", "rules"))
+class Base(test_truth.TempCase):
 
 	def found(self, *args: str) -> list[tuple[str, str]]:
 		result = qa(self.root, "--json", *args)

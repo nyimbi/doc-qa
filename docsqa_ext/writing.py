@@ -10,6 +10,7 @@ import statistics
 import subprocess
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import docs_qa as dq
 
@@ -21,7 +22,7 @@ from .advice import ADVICE
 PRESERVE = "Keep every number, link, code span, quotation, negation and condition."
 
 
-def span_of(finding, text: str) -> tuple[int, int]:
+def span_of(finding: dq.Finding, text: str) -> tuple[int, int]:
 	"""(start, end) of the offending text in its line, 0-based; the whole line when the finding is about all of it."""
 	low, after = text.lower(), max(0, finding.col - 1)
 	quoted = [a or b for a, b in re.findall(r"'([^']+)'|\"([^\"]+)\"", finding.message)]
@@ -34,14 +35,14 @@ def span_of(finding, text: str) -> tuple[int, int]:
 		if at >= 0:
 			return at, at + len(candidate)
 	if finding.col > 1 and finding.col <= len(text):
-		word = re.match(r"\S*", text[after:]).group(0)
-		return after, after + max(1, len(word))
+		word = re.match(r"\S+", text[after:])
+		return after, after + (len(word.group(0)) if word else 1)
 	return len(text) - len(text.lstrip()), len(text.rstrip())
 
 
-def render_agent(findings: list, root: Path) -> str:
+def render_agent(findings: list[dq.Finding], root: Path) -> str:
 	lines: dict[Path, list[str]] = {}
-	out = []
+	out: list[dict[str, object]] = []
 	for finding in sorted(findings, key=lambda f: (str(f.path), f.line, f.rule)):
 		if finding.path not in lines:
 			try:
@@ -80,15 +81,15 @@ def joined_paragraphs(text: str) -> list[str]:
 	return [" ".join(block.split()) for block in re.split(r"\n\s*\n", text) if block.strip()]
 
 
-def tokens(text: str) -> Counter:
-	out: Counter = Counter()
+def tokens(text: str) -> Counter[str]:
+	out: Counter[str] = Counter()
 	for block in joined_paragraphs(text):
 		out += dq._protected_tokens(block)
 		out.update(f"link target {target}" for target in re.findall(r"\]\(([^)\s]+)", block))
 	return out
 
 
-def code_blocks(text: str) -> Counter:
+def code_blocks(text: str) -> Counter[str]:
 	return Counter(match.group(2) for match in re.finditer(r"^ {0,3}(```+|~~~+)[^\n]*\n(.*?)^ {0,3}\1", text, re.M | re.S))
 
 
@@ -109,8 +110,8 @@ def compare(old: str, new: str) -> tuple[list[str], list[str]]:
 	lost_names = sorted(name for name in names(old) if not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", new, re.I))
 	lost += [f"lost the name {name!r}" for name in lost_names]
 
-	warnings = []
-	def caveats(text: str) -> Counter:
+	warnings: list[str] = []
+	def caveats(text: str) -> Counter[str]:
 		return Counter(match.lower() for match in CAVEATS.findall(" ".join(text.split())))
 	warnings += [f"removed the caveat {word!r}" for word in sorted(caveats(old) - caveats(new))]
 	words_old, words_new = re.findall(r"[a-z]+", old.lower()), re.findall(r"[a-z]+", new.lower())
@@ -167,7 +168,7 @@ METRICS = {"sentence_words": 3.0, "paragraph_words": 15.0, "contractions": 5.0, 
 REPLACES = {"SLOP015": "sentence_variation", "SLOP016": "hedges", "SLOP017": "nominalisations", "SLOP018": "sentence_words"}
 
 
-def measure(doc) -> dict[str, float] | None:
+def measure(doc: dq.Doc) -> dict[str, float] | None:
 	prose = [dq.prose_only(line) for i, line in enumerate(doc.lines)
 		if doc.prose(i) and not line.lstrip().startswith(("#", "|"))]
 	filled = [line for line in prose if line.strip()]
@@ -192,11 +193,11 @@ def measure(doc) -> dict[str, float] | None:
 		"list_share": sum(bool(re.match(r"\s*(?:[-*+]|\d+\.)\s", line)) for line in filled) / len(filled)}
 
 
-def build_profile(docs: list) -> dict:
+def build_profile(docs: list[dq.Doc]) -> dict[str, Any]:
 	samples = [values for values in map(measure, docs) if values]
 	if len(samples) < 3:
 		raise UsageError("need at least 3 documents of 80 words or more to learn a voice")
-	profile = {}
+	profile: dict[str, list[float]] = {}
 	for name, floor in METRICS.items():
 		values = [sample[name] for sample in samples]
 		middle = statistics.median(values)
@@ -205,8 +206,8 @@ def build_profile(docs: list) -> dict:
 	return {"documents": len(samples), "metrics": profile}
 
 
-def voice_departures(values: dict, profile: dict) -> list[str]:
-	far = []
+def voice_departures(values: dict[str, float], profile: dict[str, Any]) -> list[str]:
+	far: list[tuple[float, str, str]] = []
 	for name, (middle, spread) in profile["metrics"].items():
 		if name in values and abs(values[name] - middle) / spread > 3:
 			far.append((abs(values[name] - middle) / spread, name,
@@ -217,7 +218,7 @@ def voice_departures(values: dict, profile: dict) -> list[str]:
 	return [text for _, _, text in far] if len(far) >= 2 or alone else []
 
 
-def load_profile(project: Project) -> dict | None:
+def load_profile(project: Project) -> dict[str, Any] | None:
 	path = project.root / str(project.table("voice").get("profile", PROFILE))
 	if not path.is_file():
 		return None
@@ -229,7 +230,7 @@ def load_profile(project: Project) -> dict | None:
 	return profile
 
 
-def replace_thresholds(project: Project, findings: list) -> list:
+def replace_thresholds(project: Project, findings: list[dq.Finding]) -> list[dq.Finding]:
 	"""Drop the generic threshold findings that the house voice now judges."""
 	profile = load_profile(project)
 	if profile is None:
@@ -239,7 +240,7 @@ def replace_thresholds(project: Project, findings: list) -> list:
 	return [finding for finding in findings if finding.rule not in gone or finding.path.resolve() not in measured]
 
 
-def _voice_fixture(sentence: str) -> dict:
+def _voice_fixture(sentence: str) -> dict[str, str]:
 	house = {"metrics": {"sentence_words": [6, 3], "second_person": [0, 8], "first_person": [0, 6]}}
 	return {PROFILE: json.dumps(house), "a.md": "# A\n\n" + sentence * 30 + "\n"}
 
@@ -247,13 +248,13 @@ def _voice_fixture(sentence: str) -> dict:
 @check("voice", {"VOICE001": ("warning", "a document is far from the house voice")},
 	bad=_voice_fixture("You will find that we think you and your team should really see how we work with you every single day. "),
 	good=_voice_fixture("The job runs at night. "))
-def check_voice(project: Project) -> list:
+def check_voice(project: Project) -> list[dq.Finding]:
 	profile = load_profile(project)
 	if profile is None:
 		name = project.table("voice").get("profile", PROFILE)
 		project.warnings.append(f"check 'voice' found no {name}; make one with docs-qa learn-voice")
 		return []
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if project.targets is not None and doc.path not in project.targets:
 			continue
@@ -302,9 +303,9 @@ def phrases(line: str) -> set[str]:
 
 def mine(log: str, minimum: int) -> list[tuple[str, int, int]]:
 	"""(phrase, times removed, times added) from `git log -p` output split by NUL."""
-	removed: Counter = Counter()
-	added: Counter = Counter()
-	commits: Counter = Counter()
+	removed: Counter[str] = Counter()
+	added: Counter[str] = Counter()
+	commits: Counter[str] = Counter()
 	for commit in log.split("\0"):
 		out_lines: list[str] = []
 		in_lines: list[str] = []
@@ -340,7 +341,8 @@ def agent_drafts(log: str, agent: str) -> tuple[str, int]:
 	`log` is oldest first, each commit NUL + message + SOH + patch.
 	"""
 	drafted: set[str] = set()
-	kept, agents = [], 0
+	kept: list[str] = []
+	agents = 0
 	for commit in log.split("\0"):
 		message, _, patch = commit.partition("\x01")
 		lines = patch.split("\n")

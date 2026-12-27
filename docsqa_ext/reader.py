@@ -17,7 +17,7 @@ def words_of(text: str) -> list[str]:
 	return re.findall(r"[a-z0-9']+", text.lower())
 
 
-def reportable(project: Project, doc) -> bool:
+def reportable(project: Project, doc: dq.Doc) -> bool:
 	return project.targets is None or doc.path in project.targets
 
 
@@ -48,7 +48,7 @@ def doc_type(project: Project, rel: str) -> str | None:
 	return next((name for name, pattern in NAMED_TYPES if re.search(pattern, rel, re.I)), None)
 
 
-def section_text(doc, pattern: str) -> tuple[int, str] | None:
+def section_text(doc: dq.Doc, pattern: str) -> tuple[int, str] | None:
 	"""(line, text) of the first section below the title whose heading matches, with its subsections."""
 	heading = next((h for h in doc.headings if h.level > 1 and re.search(pattern, h.title, re.I)), None)
 	if heading is None:
@@ -61,10 +61,10 @@ COMMAND = r"^\s*(```|~~~)|^\s*\d+[.)]\s|^\s{4,}\S"
 DATE = r"\b(?:19|20)\d\d-\d\d-\d\d\b|\b(?:January|February|March|April|May|June|July|August|September|October|November|December) (?:\d{1,2}, )?(?:19|20)\d\d\b"
 
 
-def type_rules(kind: str, doc) -> list[tuple[int, str]]:
+def type_rules(kind: str, doc: dq.Doc) -> list[tuple[int, str]]:
 	"""The rule each document type has beyond its sections."""
 	text = "\n".join(doc.lines)
-	out = []
+	out: list[tuple[int, str]] = []
 	if kind == "readme":
 		found = section_text(doc, r"install|set ?up|getting started|quick ?start")
 		if found and not re.search(r"```|~~~|`[^`]+`|^\s{4,}\S", found[1], re.M):
@@ -88,9 +88,9 @@ def type_rules(kind: str, doc) -> list[tuple[int, str]]:
 		"TYPE002": ("warning", "a document type's own rule is broken")},
 	bad={"runbooks/db.md": "# DB\n\n## Symptoms\n\nSlow.\n\n## Steps\n\nRestart.\n\n## Verify\n\nQuery.\n"},
 	good={"runbooks/db.md": "# DB\n\n## Symptoms\n\nSlow.\n\n## Steps\n\n1. Restart.\n\n## Verify\n\nQuery.\n\n## Rollback\n\nUndo.\n"})
-def check_types(project: Project) -> list:
+def check_types(project: Project) -> list[dq.Finding]:
 	custom = project.table("types").get("required") or {}
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		kind = doc_type(project, project.rel(doc.path))
 		if kind is None or not reportable(project, doc):
@@ -116,9 +116,9 @@ BURIED = [("readme", r"install|quick ?start|getting started|usage", "how to inst
 @check("answer", {"ANS001": ("warning", "purpose, install step or decision comes late")},
 	bad={"README.md": f"# T\n\nA tool.\n\n{FILLER}## Install\n\nRun it.\n"},
 	good={"README.md": f"# T\n\nA tool.\n\n## Install\n\nRun it.\n\n{FILLER}"})
-def check_answer(project: Project) -> list:
+def check_answer(project: Project) -> list[dq.Finding]:
 	limit = 60
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		kind = doc_type(project, project.rel(doc.path))
 		if kind is None or not reportable(project, doc):
@@ -149,12 +149,12 @@ ACRONYM = re.compile(r"(?<![\w./`-])([A-Z][A-Z&]{1,5})s?(?![\w/`-])")
 		"TERM002": ("warning", "a project term is used before it is defined")},
 	bad={"a.md": "# A\n\nThe QXZ runs nightly. The Widget Broker forwards it.\n"},
 	good={"a.md": "# A\n\nThe query export zone (QXZ) runs nightly. The Widget Broker is its queue. QXZ is fast.\n"})
-def check_terms(project: Project) -> list:
+def check_terms(project: Project) -> list[dq.Finding]:
 	known = KNOWN_TERMS | {str(item) for item in project.table("terms").get("known") or ()}
 	for doc in project.docs:  # a glossary file defines terms for the whole repository
 		if "glossary" in doc.path.name.lower():
 			known |= set(ACRONYM.findall("\n".join(doc.lines)))
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if not reportable(project, doc) or "glossary" in doc.path.name.lower():
 			continue
@@ -188,12 +188,12 @@ def defines(term: str, text: str) -> bool:
 		rf"|\*\*{t}s?\*\*|\[{t}s?\]\(|^#+ .*\b{t}\b|^\W*{t}s?\s*:", text, re.I | re.M))
 
 
-def check_project_terms(project: Project) -> list:
+def check_project_terms(project: Project) -> list[dq.Finding]:
 	table = project.table("terms")
 	configured = [str(item) for item in table.get("project") or ()]
 	known = {str(item).lower() for item in table.get("known") or ()}
 	glossary = "\n".join("\n".join(doc.lines) for doc in project.docs if "glossary" in doc.path.name.lower()).lower()
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if not reportable(project, doc) or doc.path.name.upper().startswith(("GLOSSARY", "CHANGELOG", "HISTORY")):
 			continue
@@ -253,7 +253,7 @@ def aliases(project: Project) -> dict[str, str]:
 @check("glossary", {"GLOSS001": ("warning", "one thing is called by two names")},
 	bad={"a.md": "# A\n\nThe frontend is up. The frontend is new.\n", "b.md": "# B\n\nThe front-end is down.\n"},
 	good={"a.md": "# A\n\nThe frontend is up.\n", "b.md": "# B\n\nThe frontend is down.\n"})
-def check_glossary(project: Project) -> list:
+def check_glossary(project: Project) -> list[dq.Finding]:
 	banned: dict[str, str] = aliases(project)
 	for canonical, synonyms in (project.table("glossary").get("terms") or {}).items():
 		for synonym in synonyms:
@@ -262,7 +262,7 @@ def check_glossary(project: Project) -> list:
 		+ r")(?![\w-])", re.I) if banned else None
 	uses: dict[str, list[tuple[Path, int]]] = defaultdict(list)
 	pairs: dict[str, list[tuple[Path, int]]] = defaultdict(list)
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if "glossary" in doc.path.name.lower():
 			continue
@@ -286,7 +286,8 @@ def check_glossary(project: Project) -> list:
 			out.append(project.finding("GLOSS001", path, line,
 				f"'{minority}' and '{best}' are both used ({len(majority)} times); pick one"))
 
-	def clash(first: str, first_places: list, second: str, second_places: list) -> None:
+	def clash(first: str, first_places: list[tuple[Path, int]], second: str,
+			second_places: list[tuple[Path, int]]) -> None:
 		minority, best, places, majority = ((first, second, first_places, second_places)
 			if len(first_places) < len(second_places) else (second, first, second_places, first_places))
 		out.extend(project.finding("GLOSS001", path, line,
@@ -335,18 +336,18 @@ REPEATED = "The collector writes every batch to a staging table before it merges
 @check("redundancy", {"DUP001": ("warning", "a paragraph is repeated across files")},
 	bad={"README.md": f"# A\n\n{REPEATED}", "docs/b.md": f"# B\n\n{REPEATED}"},
 	good={"README.md": f"# A\n\n{REPEATED}", "docs/b.md": "# B\n\nSee the main page.\n"})
-def check_redundancy(project: Project) -> list:
+def check_redundancy(project: Project) -> list[dq.Finding]:
 	table = project.table("redundancy")
 	threshold, minimum = float(table.get("similarity", 0.6)), int(table.get("words", 25))
 	inbound = inbound_links(project)
 
-	def rank(doc) -> tuple:
+	def rank(doc: dq.Doc) -> tuple[bool, int, int, str]:
 		rel = project.rel(doc.path)
 		return (not rel.upper().startswith("README"), -len(inbound.get(doc.path, ())), rel.count("/"), rel)
 
-	seen: list[tuple] = []
+	seen: list[tuple[dq.Doc, int, set[int]]] = []
 	index: dict[int, list[int]] = defaultdict(list)
-	out = []
+	out: list[dq.Finding] = []
 	for doc in sorted(project.docs, key=rank):  # the first copy seen is the one to keep
 		for start, lines in paragraphs(doc):
 			words = words_of(" ".join(lines))
@@ -379,7 +380,7 @@ NOT_PAGES = re.compile(r"(^|/)(\.[^/]+/|CHANGELOG|LICEN[CS]E|CONTRIBUTING|CODE_O
 	bad={"README.md": "# T\n\n[a](a.md)\n", "a.md": "# a\n\n[b](b.md)\n", "b.md": "# b\n\n[c](c.md)\n",
 		"c.md": "# c\n\n[d](d.md)\n", "d.md": "# d\n", "lost.md": "# lost\n"},
 	good={"README.md": "# T\n\n[a](a.md)\n", "a.md": "# a\n"})
-def check_orphans(project: Project) -> list:
+def check_orphans(project: Project) -> list[dq.Finding]:
 	out_links: dict[Path, set[Path]] = defaultdict(set)
 	for target, sources in inbound_links(project).items():
 		for source in sources:
@@ -395,7 +396,7 @@ def check_orphans(project: Project) -> list:
 			if target not in depth:
 				depth[target] = depth[page] + 1
 				queue.append(target)
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if doc.path in roots or NOT_PAGES.search(project.rel(doc.path)) or not reportable(project, doc):
 			continue
@@ -409,7 +410,7 @@ def check_orphans(project: Project) -> list:
 # --------------------------------------------------------------------------- 17. reading cost
 
 
-def sections(doc) -> list[tuple[int, str, str]]:
+def sections(doc: dq.Doc) -> list[tuple[int, str, str]]:
 	"""(line, title, text) of each second-level section."""
 	marks = [h for h in doc.headings if h.level == 2]
 	ends = [h.line - 1 for h in marks[1:]] + [len(doc.lines)]
@@ -418,10 +419,10 @@ def sections(doc) -> list[tuple[int, str, str]]:
 
 @check("cost", {"COST001": ("warning", "a document takes too long to read")},
 	bad={"a.md": "# A\n\n## Waffle\n\n" + "word " * 3000 + "\n"}, good={"a.md": "# A\n\nShort.\n"})
-def check_cost(project: Project) -> list:
+def check_cost(project: Project) -> list[dq.Finding]:
 	table = project.table("cost")
 	speed, limit = float(table.get("wpm", 230)), float(table.get("minutes", 10))
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if not reportable(project, doc) or doc.path.name.upper().startswith(("CHANGELOG", "HISTORY")):
 			continue
@@ -429,7 +430,7 @@ def check_cost(project: Project) -> list:
 		if minutes <= limit:
 			continue
 
-		def filler(section) -> float:  # long sections with little code, few figures and few links lose least
+		def filler(section: tuple[int, str, str]) -> float:  # long sections with little code, few figures and few links lose least
 			text = section[2]
 			facts = text.count("`") / 2 + len(re.findall(r"\d+", text)) + text.count("](")
 			return len(words_of(text)) / (1 + facts)

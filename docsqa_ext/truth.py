@@ -19,15 +19,19 @@ from pathlib import Path
 import docs_qa as dq
 
 from . import Project, check
+from collections.abc import Callable, Iterator
+from typing import Any
+
 from .execute import run, sandbox
 
 SHELL_LANGS = {"bash", "sh", "shell", "zsh", "console"}
 FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*(.*)$")
 
 
-def fences(doc) -> list[tuple[int, int, str]]:
+def fences(doc: dq.Doc) -> list[tuple[int, int, str]]:
 	"""(opening index, closing index, info) of each fenced block."""
-	out, i, lines = [], 0, doc.lines
+	out: list[tuple[int, int, str]] = []
+	i, lines = 0, doc.lines
 	while i < len(lines):
 		match = FENCE_LINE.match(lines[i])
 		if not match or not doc.masked[i]:
@@ -52,9 +56,11 @@ def previous_text(lines: list[str], index: int) -> str:
 	return lines[index] if index >= 0 else ""
 
 
-def paragraphs(doc) -> list[tuple[int, list[str]]]:
+def paragraphs(doc: dq.Doc) -> list[tuple[int, list[str]]]:
 	"""(first line number, lines) of each run of prose lines."""
-	out, block, start = [], [], 0
+	out: list[tuple[int, list[str]]] = []
+	block: list[str] = []
+	start = 0
 	for i, line in enumerate(doc.lines):
 		text = line.strip()
 		if doc.prose(i) and text and not text.startswith(("#", "|", "<!--")):
@@ -81,7 +87,7 @@ def output_matches(expected: str, actual: str) -> bool:
 	return re.fullmatch(pattern, "".join(line + "\n" for line in got)) is not None
 
 
-def examples_of(doc):
+def examples_of(doc: dq.Doc) -> Iterator[tuple[int, str, str, str | None]]:
 	"""(line number, language, code, expected output or None) for each marked block."""
 	blocks = fences(doc)
 	for n, (start, end, info) in enumerate(blocks):
@@ -92,7 +98,7 @@ def examples_of(doc):
 			continue
 		code = doc.lines[start + 1:end]
 		if lang == "console":
-			step = None
+			step: tuple[str, list[str]] | None = None
 			for line in [*code, "$ "]:
 				if line.startswith("$ "):
 					if step:
@@ -110,16 +116,16 @@ def examples_of(doc):
 		yield start + 1, "python" if lang in ("python", "py") else "sh", "\n".join(code), expected
 
 
-def _examples_fixture(expected: str) -> dict:
+def _examples_fixture(expected: str) -> dict[str, str]:
 	return {"README.md": f"# T\n\n<!-- docs-qa: run -->\n```bash\necho hi\n```\n\n```output\n{expected}\n```\n"}
 
 
 @check("examples", {"EX001": ("error", "a marked example fails or prints something else")},
 	bad=_examples_fixture("bye"), good=_examples_fixture("hi"), needs_exec=True)
-def check_examples(project: Project) -> list:
+def check_examples(project: Project) -> list[dq.Finding]:
 	table = project.table("examples")
 	timeout = float(table.get("timeout", 30))
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if project.targets is not None and doc.path not in project.targets:
 			continue
@@ -140,7 +146,7 @@ def check_examples(project: Project) -> list:
 # --------------------------------------------------------------------------- 2. cli
 
 
-def command_lines(doc):
+def command_lines(doc: dq.Doc) -> Iterator[tuple[int, str]]:
 	"""(line number, text) of shell lines and inline code spans."""
 	for start, end, info in fences(doc):
 		if (info.split() or [""])[0].lower() not in SHELL_LANGS:
@@ -221,14 +227,14 @@ def unknown_flag(arg: str, help_text: str) -> str | None:
 	return None
 
 
-def _cli_fixture(flag: str) -> dict:
+def _cli_fixture(flag: str) -> dict[str, str]:
 	return {".docs-qa.toml": '[cli.commands]\ntool = "printf \'usage: tool [--real]\'"\n',
 		"README.md": f"# T\n\n```bash\ntool {flag}\n```\n"}
 
 
 @check("cli", {"CLI001": ("error", "a documented flag or subcommand is missing from the program's help")},
 	bad=_cli_fixture("--imaginary"), good=_cli_fixture("--real"), needs_exec=True)
-def check_cli(project: Project) -> list:
+def check_cli(project: Project) -> list[dq.Finding]:
 	commands = project.table("cli").get("commands") or {}
 	if not commands:
 		project.warnings.append("check 'cli' needs [cli.commands] name = \"command\" in the config file")
@@ -241,7 +247,7 @@ def check_cli(project: Project) -> list:
 				_, helps[command] = run(f"{command} --help", project.root, scratch, project.root)
 		return helps[command]
 
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if project.targets is not None and doc.path not in project.targets:
 			continue
@@ -317,11 +323,11 @@ SNAKE = re.compile(r"^_*[a-z][a-z0-9]*(?:_[a-z0-9]+)+$", re.I)
 		"REF002": ("warning", "a named function or key is not in the code")},
 	bad={"README.md": "# T\n\nSee `src/gone.py` and call `missing_thing()`.\n", "app.py": "def here():\n\tpass\n"},
 	good={"README.md": "# T\n\nSee `src/app.py` and call `here()`.\n", "src/app.py": "def here():\n\tpass\n"})
-def check_refs(project: Project) -> list:
+def check_refs(project: Project) -> list[dq.Finding]:
 	names = {path.name for path in project.files}
 	rels = [project.rel(path) for path in project.files]
 	skip = set(project.table("refs").get("ignore") or ())
-	out = []
+	out: list[dq.Finding] = []
 	words: set[str] | None = None
 	for doc in project.docs:
 		if doc.path.name.upper().startswith(("CHANGELOG", "HISTORY")):
@@ -362,24 +368,23 @@ def check_refs(project: Project) -> list:
 VALUE_MARK = re.compile(r"<!--\s*docs-qa:\s*value(?:\s+cmd=\"([^\"]+)\"|=([\w-]+))\s*-->")
 
 
-def _values_fixture(shown: int) -> dict:
+def _values_fixture(shown: int) -> dict[str, str]:
 	return {"README.md": f"# T\n\n<!-- docs-qa: value cmd=\"echo 7\" -->\nThere are {shown} things.\n"}
 
 
 @check("values", {"NUM001": ("error", "a marked number differs from its command's output")},
 	bad=_values_fixture(8), good=_values_fixture(7), needs_exec=True)
-def check_values(project: Project) -> list:
+def check_values(project: Project) -> list[dq.Finding]:
 	named = project.table("values")
 	results: dict[str, tuple[int, str]] = {}
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if project.targets is not None and doc.path not in project.targets:
 			continue
 		for i, line in enumerate(doc.lines):
-			match = VALUE_MARK.search(dq.visible(line))
-			if not match:
-				continue
 			match = VALUE_MARK.search(line)
+			if not match or not VALUE_MARK.search(dq.visible(line)):
+				continue
 			command = match.group(1) or named.get(match.group(2))
 			if not command:
 				out.append(project.finding("NUM001", doc.path, i + 1, f"no [values] entry named {match.group(2)}"))
@@ -402,7 +407,7 @@ def check_values(project: Project) -> list:
 # --------------------------------------------------------------------------- 5. versions
 
 
-def project_version(root: Path, table: dict) -> tuple[str, str]:
+def project_version(root: Path, table: dict[str, Any]) -> tuple[str, str]:
 	name, version = str(table.get("name", "")), str(table.get("version", ""))
 	for filename, key in (("pyproject.toml", "project"), ("Cargo.toml", "package"), ("package.json", None)):
 		if version and name:
@@ -420,7 +425,7 @@ def project_version(root: Path, table: dict) -> tuple[str, str]:
 	return name, version
 
 
-def _versions_fixture(shown: str) -> dict:
+def _versions_fixture(shown: str) -> dict[str, str]:
 	return {"pyproject.toml": '[project]\nname = "thing"\nversion = "2.0.0"\n',
 		"README.md": f"# T\n\n```bash\npip install thing=={shown}\n```\n"}
 
@@ -443,7 +448,7 @@ def repository_slugs(project: Project) -> set[str]:
 
 @check("versions", {"VER001": ("error", "a version in the docs differs from the package version")},
 	bad=_versions_fixture("1.0.0"), good=_versions_fixture("2.0.0"))
-def check_versions(project: Project) -> list:
+def check_versions(project: Project) -> list[dq.Finding]:
 	name, version = project_version(project.root, project.table("versions"))
 	if not version:
 		project.warnings.append("check 'versions' found no version in pyproject.toml, Cargo.toml or package.json")
@@ -458,7 +463,7 @@ def check_versions(project: Project) -> list:
 		re.I) if slugs else None
 	names |= {slug.split("/")[1] for slug in slugs}
 	rev = re.compile(rf"^\s*-?\s*rev:\s*['\"]?{number}")
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		upper = doc.path.name.upper()
 		if upper.startswith("CHANGELOG"):
@@ -490,12 +495,12 @@ def check_versions(project: Project) -> list:
 # --------------------------------------------------------------------------- 6. stale
 
 
-def referenced_files(project: Project, doc, lines: list[str]) -> set[Path]:
-	tokens = []
+def referenced_files(project: Project, doc: dq.Doc, lines: list[str]) -> set[Path]:
+	tokens: list[str] = []
 	for line in lines:
 		tokens += [match.group(2).split(":")[0] for match in dq.CODE_SPAN.finditer(line)]
 		tokens += re.findall(r"\]\(([^)#?\s]+)", line)
-	out = set()
+	out: set[Path] = set()
 	for token in tokens:
 		if not re.fullmatch(r"[\w./-]+", token) or token.endswith(".md"):
 			continue
@@ -507,7 +512,7 @@ def referenced_files(project: Project, doc, lines: list[str]) -> set[Path]:
 	return out
 
 
-def _git_fixture(touch_code_later: bool):
+def _git_fixture(touch_code_later: bool) -> Callable[[Path], None]:
 	def build(root: Path) -> None:
 		def commit(when: str) -> None:
 			env = {**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when,
@@ -527,10 +532,10 @@ def _git_fixture(touch_code_later: bool):
 
 @check("stale", {"STALE001": ("warning", "a referenced file changed after the paragraph did")},
 	bad=_git_fixture(True), good=_git_fixture(False))
-def check_stale(project: Project) -> list:
+def check_stale(project: Project) -> list[dq.Finding]:
 	grace = float(project.table("stale").get("days", 0)) * 86400
 	changed: dict[Path, int] = {}
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if project.targets is not None and doc.path not in project.targets:
 			continue
@@ -543,7 +548,9 @@ def check_stale(project: Project) -> list:
 				blame = project.git("blame", "--porcelain", "--no-textconv", "--", str(doc.path))
 				if blame is None:
 					break
-				times, seen, commit = [], {}, ""
+				times = []
+				seen: dict[str, int] = {}
+				commit = ""
 				for row in blame.split("\n"):
 					header = re.match(r"^([0-9a-f]{40,}) \d+ \d+", row)
 					if header:
@@ -617,9 +624,9 @@ def stated(line: str):
 @check("conflicts", {"CONF001": ("warning", "one quantity, default or port is stated two ways")},
 	bad={"a.md": "# A\n\n`--port` defaults to 80.\n", "b.md": "# B\n\n`--port` defaults to 8080.\n"},
 	good={"a.md": "# A\n\n`--port` defaults to 80.\n", "b.md": "# B\n\n`--port` defaults to 80.\n"})
-def check_conflicts(project: Project) -> list:
+def check_conflicts(project: Project) -> list[dq.Finding]:
 	first: dict[str, tuple[str, str, int]] = {}
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if doc.path.name.upper().startswith(("CHANGELOG", "HISTORY")):
 			continue
@@ -676,7 +683,7 @@ def quoted_in(quote: str, source: str) -> bool:
 	return True
 
 
-def _quote_fixture(quote: str, digest: str = "") -> dict:
+def _quote_fixture(quote: str, digest: str = "") -> dict[str, str]:
 	return {"source.txt": "The cache is flushed every five seconds.\n",
 		"README.md": f"# T\n\n<!-- docs-qa: quote source=source.txt {digest}-->\n> {quote}\n"}
 
@@ -684,13 +691,14 @@ def _quote_fixture(quote: str, digest: str = "") -> dict:
 @check("quotes", {"QUOTE001": ("error", "a quoted passage is not in its source"),
 		"QUOTE002": ("error", "the source does not match its recorded checksum")},
 	bad=_quote_fixture("flushed every ten seconds", "sha256=00000000 "), good=_quote_fixture("flushed every five seconds"))
-def check_quotes(project: Project) -> list:
-	out = []
+def check_quotes(project: Project) -> list[dq.Finding]:
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		for i, line in enumerate(doc.lines):
-			if not QUOTE_MARK.search(line) or not QUOTE_MARK.search(dq.visible(line)):
+			found = QUOTE_MARK.search(line)
+			if not found or not QUOTE_MARK.search(dq.visible(line)):
 				continue
-			name, digest = QUOTE_MARK.search(line).groups()
+			name, digest = found.groups()
 			path = next((candidate.resolve() for candidate in (doc.path.parent / name, project.root / name)
 				if candidate.is_file() and project.root in candidate.resolve().parents), None)
 			if path is None:
@@ -728,8 +736,8 @@ RECHECK = re.compile(r"docs-qa:\s*recheck=(\d{4}-\d\d-\d\d)")
 		"TIME002": ("warning", "a claim is past its recheck date")},
 	bad={"README.md": "# T\n\nThis is the latest method.\n\n<!-- docs-qa: recheck=2000-01-01 -->\nStill in beta.\n"},
 	good={"README.md": "# T\n\n<!-- docs-qa: recheck=2999-01-01 -->\nAs of 2026-01-05 this is the latest method.\n"})
-def check_expiry(project: Project) -> list:
-	out = []
+def check_expiry(project: Project) -> list[dq.Finding]:
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		if doc.path.name.upper().startswith(("CHANGELOG", "HISTORY")):
 			continue
@@ -771,10 +779,10 @@ EVIDENCE = re.compile(r"`[^`]*test[^`]*`|\]\([^)]*(?:test|#f-?\d)[^)]*\)|\[\^|\[
 @check("absolutes", {"CLAIM002": ("warning", "an absolute claim has no evidence beside it")},
 	bad={"README.md": "# T\n\nThe parser never fails.\n"},
 	good={"README.md": "# T\n\nThe parser never fails on the fuzz set (tested by `tests/test_fuzz.py`).\n"})
-def check_absolutes(project: Project) -> list:
+def check_absolutes(project: Project) -> list[dq.Finding]:
 	words = project.table("absolutes").get("words") or ABSOLUTE_WORDS
 	pattern = re.compile(r"(?<![\w-])(" + "|".join(re.escape(str(word)) for word in words) + r")(?![\w-])")
-	out = []
+	out: list[dq.Finding] = []
 	for doc in project.docs:
 		for start, lines in paragraphs(doc):
 			for offset, line in enumerate(lines):

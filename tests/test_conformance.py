@@ -91,6 +91,7 @@ class DifferentialConformance(unittest.TestCase):
 	"""Compare heading structure with a CommonMark implementation."""
 
 	def references(self, text: str):
+		assert MarkdownIt is not None, "markdown-it-py is not installed"
 		md = MarkdownIt("commonmark")
 		tokens = md.parse(text)
 		out = []

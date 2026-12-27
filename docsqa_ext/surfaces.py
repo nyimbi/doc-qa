@@ -131,7 +131,7 @@ def extract(path: Path) -> dict[int, str]:
 	return comment_prose(text, r"(?<![^\s])#(?!!)(?P<line>[^\n]*)") | messages
 
 
-def prose_rules(cfg) -> list:
+def prose_rules(cfg: dq.Config) -> list[dq.Rule]:
 	return [rule for rule in dq.RULES.values()
 		if rule.id.startswith(PREFIXES) and rule.id not in LAYOUT and cfg.enabled.get(rule.id) is not False]
 
@@ -141,11 +141,11 @@ BAD = 'def f():\n\t"""This is a testament to the team."""\n'
 
 @check("surfaces", {"SRF001": ("warning", "a prose rule broken in a docstring, comment, error string, .mdx or .docx")},
 	bad={"a.py": BAD}, good={"a.py": 'def f():\n\t"""Return nothing."""\n\treturn "testament"\n'})
-def check_surfaces(project: Project) -> list:
+def check_surfaces(project: Project) -> list[dq.Finding]:
 	cfg = project.cfg
 	rules = prose_rules(cfg)
 	ctx = dq.Context(project.root, cfg, cfg.slop_extra, {})
-	out = []
+	out: list[dq.Finding] = []
 	for path in project.files:
 		if path.suffix.lower() not in SUFFIXES or (project.targets is not None and path.resolve() not in project.targets):
 			continue

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Callable, Hashable
 import fnmatch
 import hashlib
 import json
@@ -32,21 +33,20 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from functools import lru_cache
+from http.client import HTTPMessage
 from pathlib import Path
+from typing import IO, Any
 from urllib.parse import unquote, urlsplit
 
 try:
 	from confusables import CONFUSABLES
 except ImportError:  # pragma: no cover - single-file use without the data module
-	CONFUSABLES = {}
+	CONFUSABLES: dict[str, str] = {}
 
 if __name__ == "__main__":
 	sys.modules.setdefault("docs_qa", sys.modules[__name__])  # optional features import this module
 
-try:
-	import tomllib
-except ModuleNotFoundError:  # pragma: no cover
-	tomllib = None
+import tomllib
 
 VERSION = "2.9.1"
 TODAY = date.today()
@@ -85,7 +85,7 @@ class Finding:
 		raw = f"{self.rule}\0{rel}\0{self.message}"
 		return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
 
-	def as_dict(self, root: Path) -> dict:
+	def as_dict(self, root: Path) -> dict[str, Any]:
 		try:
 			rel = self.path.resolve().relative_to(root).as_posix()
 		except ValueError:
@@ -104,15 +104,16 @@ class Rule:
 	canary: str | None
 	tags: tuple[str, ...]
 	fixable: bool
-	fn: object
+	fn: Callable[[Doc, Context], list[Finding]]
 
 
 RULES: dict[str, Rule] = {}
 
 
 def rule(rule_id: str, severity: str, summary: str, canary: str | None,
-		 tags: tuple[str, ...] = (), fixable: bool = False):
-	def register(fn):
+		 tags: tuple[str, ...] = (), fixable: bool = False) -> Callable[[Callable[[Doc, Context], list[Finding]]],
+		Callable[[Doc, Context], list[Finding]]]:
+	def register(fn: Callable[[Doc, Context], list[Finding]]) -> Callable[[Doc, Context], list[Finding]]:
 		assert rule_id not in RULES, rule_id
 		RULES[rule_id] = Rule(rule_id, severity, summary, canary, tags, fixable, fn)
 		return fn
@@ -166,7 +167,7 @@ class Doc:
 	unclosed_comment: int | None
 	fence_open: int | None
 	fence_start_info: str
-	features: dict = field(default_factory=dict)
+	features: dict[Hashable, Any] = field(default_factory=dict)
 
 	def prose(self, index: int) -> bool:
 		return 0 <= index < len(self.masked) and not self.masked[index]
@@ -177,7 +178,8 @@ CODE_SPAN = re.compile(r"(`+)(.+?)\1")
 
 def _visible(line: str) -> str:
 	"""The line with inline code replaced by spaces, so rules do not read examples as prose."""
-	out, pos = [], 0
+	out: list[str] = []
+	pos = 0
 	for match in CODE_SPAN.finditer(line):
 		out.append(line[pos:match.start()])
 		out.append(" " * (match.end() - match.start()))
@@ -240,7 +242,9 @@ def slug(text: str) -> str:
 
 
 def split_table_row(line: str) -> list[str]:
-	cells, current, in_code = [], [], False
+	cells: list[str] = []
+	current: list[str] = []
+	in_code = False
 	text = line.strip()
 	if text.startswith("|"):
 		text = text[1:]
@@ -524,11 +528,11 @@ def parse_document(path: Path, root: Path, text: str) -> Doc:
 	return Doc(path, root, rel, text, lines, newline, masked, fence_info, headings,
 			   links, definitions, used_definitions, anchors, tables, front_matter,
 			   final_newline, unclosed_comment, fence_open, fence_start_info)
-def _markers(doc: Doc, extra: list[str]) -> list[dict]:
+def _markers(doc: Doc, extra: list[str]) -> list[dict[str, Any]]:
 	key = ("markers", tuple(extra))
 	if key in doc.features:
 		return doc.features[key]
-	data = [{"strong": [], "ambiguous": [], "filler": [], "chatbot": [], "vague": False}
+	data: list[dict[str, Any]] = [{"strong": [], "ambiguous": [], "filler": [], "chatbot": [], "vague": False}
 		for _ in doc.lines]
 	extra_re = _extra_re(tuple(extra))
 	for i, line in enumerate(doc.lines):
@@ -555,51 +559,52 @@ def emit(doc: Doc, rule_id: str, line: int, message: str, col: int = 1) -> Findi
 
 
 @rule("DOC001", "error", "empty document", "")
-def r_doc001(doc: Doc, ctx) -> list[Finding]:
+def r_doc001(doc: Doc, ctx: Context) -> list[Finding]:
 	return [] if doc.text.strip() else [emit(doc, "DOC001", 1, "empty document")]
 
 
 @rule("DOC002", "warning", "no heading", "Some prose without a heading.\n")
-def r_doc002(doc: Doc, ctx) -> list[Finding]:
+def r_doc002(doc: Doc, ctx: Context) -> list[Finding]:
 	return [] if doc.headings else [emit(doc, "DOC002", 1, "no heading")]
 
 
 @rule("DOC003", "warning", "no H1 heading", "## Only a second level\n\nProse.\n")
-def r_doc003(doc: Doc, ctx) -> list[Finding]:
+def r_doc003(doc: Doc, ctx: Context) -> list[Finding]:
 	if not doc.headings:
 		return []
 	return [] if any(h.level == 1 for h in doc.headings) else [emit(doc, "DOC003", 1, "no H1 heading")]
 
 
 @rule("DOC004", "warning", "multiple H1 headings", "# One\n\n# Two\n")
-def r_doc004(doc: Doc, ctx) -> list[Finding]:
+def r_doc004(doc: Doc, ctx: Context) -> list[Finding]:
 	h1s = [h for h in doc.headings if h.level == 1]
 	return [emit(doc, "DOC004", h.line, "multiple H1 headings") for h in h1s[1:]]
 
 
 @rule("DOC005", "error", "binary content or NUL byte", "# Title\n\nA\0byte.\n")
-def r_doc005(doc: Doc, ctx) -> list[Finding]:
+def r_doc005(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "DOC005", i + 1, "NUL byte in a text document")
 			for i, line in enumerate(doc.lines) if "\0" in line]
 
 
 @rule("FM001", "warning", "front matter opened and never closed", "---\ntitle: no close\n\n# Heading\n")
-def r_fm001(doc: Doc, ctx) -> list[Finding]:
+def r_fm001(doc: Doc, ctx: Context) -> list[Finding]:
 	if doc.text.lstrip().startswith("---") and doc.front_matter is None:
 		return [emit(doc, "FM001", 1, "front matter opened with --- and never closed")]
 	return []
 
 
 @rule("MD001", "error", "unbalanced code fence", "```python\nprint('open')\n")
-def r_md001(doc: Doc, ctx) -> list[Finding]:
+def r_md001(doc: Doc, ctx: Context) -> list[Finding]:
 	if doc.fence_open is None:
 		return []
 	return [emit(doc, "MD001", doc.fence_open + 1, "unbalanced code fence")]
 
 
 @rule("MD003", "warning", "heading level jumps", "# Title\n\n### Third level\n")
-def r_md003(doc: Doc, ctx) -> list[Finding]:
-	out, last = [], None
+def r_md003(doc: Doc, ctx: Context) -> list[Finding]:
+	out: list[Finding] = []
+	last: int | None = None
 	for heading in doc.headings:
 		if last is not None and heading.level > last + 1:
 			out.append(emit(doc, "MD003", heading.line,
@@ -609,7 +614,7 @@ def r_md003(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("MD004", "error", "table column counts differ", "| A | B |\n|---|---|\n| 1 |\n")
-def r_md004(doc: Doc, ctx) -> list[Finding]:
+def r_md004(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for table in doc.tables:
 		widths = set(table.widths)
@@ -623,12 +628,12 @@ def r_md004(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("MD005", "error", "empty heading", "##\n\ntext\n")
-def r_md005(doc: Doc, ctx) -> list[Finding]:
+def r_md005(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "MD005", h.line, "empty heading") for h in doc.headings if not h.title]
 
 
 @rule("MD006", "warning", "duplicate heading anchor", "# Same\n\n# Same\n")
-def r_md006(doc: Doc, ctx) -> list[Finding]:
+def r_md006(doc: Doc, ctx: Context) -> list[Finding]:
 	seen: dict[str, int] = {}
 	out = []
 	for heading in doc.headings:
@@ -643,8 +648,10 @@ def r_md006(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("MD007", "warning", "code block without a language", "# T\n\n```\nplain\nplain\nplain\nplain\n```\n")
-def r_md007(doc: Doc, ctx) -> list[Finding]:
-	out, fence, start, info = [], None, 0, ""
+def r_md007(doc: Doc, ctx: Context) -> list[Finding]:
+	out: list[Finding] = []
+	fence: str | None = None
+	start, info = 0, ""
 	for i in range(len(doc.lines)):
 		match = FENCE.match(doc.lines[i])
 		if not match:
@@ -662,7 +669,7 @@ def r_md007(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("MD008", "warning", "undefined reference link", "[text][missing]\n\n[ok](https://example.com)\n")
-def r_md008(doc: Doc, ctx) -> list[Finding]:
+def r_md008(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if not doc.prose(i):
@@ -675,7 +682,7 @@ def r_md008(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("MD009", "warning", "unused reference definition", "[unused]: https://example.com\n\nText.\n")
-def r_md009(doc: Doc, ctx) -> list[Finding]:
+def r_md009(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "MD009", i + 1, f"reference definition '{label}' is never used")
 			for i, line in enumerate(doc.lines) if doc.prose(i)
 			for label in [_label_of(line)] if label and label in doc.definitions and label not in doc.used_definitions]
@@ -687,45 +694,45 @@ def _label_of(line: str) -> str | None:
 
 
 @rule("MD010", "error", "unclosed HTML comment", "<!-- open\n\ntext\n")
-def r_md010(doc: Doc, ctx) -> list[Finding]:
+def r_md010(doc: Doc, ctx: Context) -> list[Finding]:
 	if doc.unclosed_comment is None:
 		return []
 	return [emit(doc, "MD010", doc.unclosed_comment + 1, "HTML comment is never closed")]
 
 
 @rule("TY001", "error", "em dash", "# T\n\nA clause — another.\n")
-def r_ty001(doc: Doc, ctx) -> list[Finding]:
+def r_ty001(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "TY001", i + 1, "em dash")
 			for i, line in enumerate(doc.lines) if doc.prose(i) and "\u2014" in visible(line)]
 
 
 @rule("TY002", "error", "en dash", "# T\n\nYears 2020–2024.\n")
-def r_ty002(doc: Doc, ctx) -> list[Finding]:
+def r_ty002(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "TY002", i + 1, "en dash")
 			for i, line in enumerate(doc.lines) if doc.prose(i) and "\u2013" in visible(line)]
 
 
 @rule("TY003", "warning", "double hyphen used as a dash", "# T\n\nA clause -- another.\n")
-def r_ty003(doc: Doc, ctx) -> list[Finding]:
+def r_ty003(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "TY003", i + 1, "double hyphen used as a dash")
 			for i, line in enumerate(doc.lines) if doc.prose(i) and " -- " in visible(line)]
 
 
 @rule("TY004", "warning", "curly quote", "# T\n\nA “quoted” word.\n", fixable=True)
-def r_ty004(doc: Doc, ctx) -> list[Finding]:
+def r_ty004(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "TY004", i + 1, "curly quote")
 			for i, line in enumerate(doc.lines)
 			if doc.prose(i) and any(char in visible(line) for char in "\u201c\u201d\u2018\u2019")]
 
 
 @rule("TY005", "warning", "trailing whitespace", "# T\n\ntrailing space \n", fixable=True)
-def r_ty005(doc: Doc, ctx) -> list[Finding]:
+def r_ty005(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "TY005", i + 1, "trailing whitespace")
 			for i, line in enumerate(doc.lines) if doc.prose(i) and line != line.rstrip()]
 
 
 @rule("TY006", "error", "invisible Unicode character", "# T\n\nzero\u200bwidth\n", fixable=True)
-def r_ty006(doc: Doc, ctx) -> list[Finding]:
+def r_ty006(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		mark = invisible_char(line)
@@ -735,7 +742,7 @@ def r_ty006(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("TY007", "warning", "unusual space character", "# T\n\nno\u00a0break space\n", fixable=True)
-def r_ty007(doc: Doc, ctx) -> list[Finding]:
+def r_ty007(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if line.isascii() or not doc.prose(i):
@@ -748,13 +755,14 @@ def r_ty007(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("TY008", "warning", "no final newline", "# T\n\ntext without a final newline", fixable=True)
-def r_ty008(doc: Doc, ctx) -> list[Finding]:
+def r_ty008(doc: Doc, ctx: Context) -> list[Finding]:
 	return [] if doc.final_newline else [emit(doc, "TY008", max(1, len(doc.lines)), "file has no final newline")]
 
 
 @rule("TY009", "warning", "three or more blank lines", "# T\n\n\n\ntext\n", fixable=True)
-def r_ty009(doc: Doc, ctx) -> list[Finding]:
-	out, run, start = [], 0, 0
+def r_ty009(doc: Doc, ctx: Context) -> list[Finding]:
+	out: list[Finding] = []
+	run, start = 0, 0
 	for i, line in enumerate(doc.lines):
 		if doc.prose(i) and not line.strip():
 			if run == 0:
@@ -795,19 +803,19 @@ FILLER = [
 	"at the end of the day", "when it comes to", "in today's fast-paced world",
 ]
 
-def _alternation(phrases: tuple[str, ...]) -> re.Pattern:
+def _alternation(phrases: tuple[str, ...]) -> re.Pattern[str]:
 	parts = sorted({phrase for phrase in phrases if phrase}, key=len, reverse=True)
 	if not parts:
 		return re.compile(r"(?!x)x")
 	# A trie finds the same longest match as a length-ordered alternation, several times faster.
-	trie: dict = {}
+	trie: dict[str, Any] = {}
 	for part in parts:
 		node = trie
 		for char in part:
 			node = node.setdefault(char, {})
 		node[""] = {}
 
-	def build(node: dict) -> str:
+	def build(node: dict[str, Any]) -> str:
 		branches = [re.escape(char) + build(child) for char, child in node.items() if char]
 		if not branches:
 			return ""
@@ -818,7 +826,7 @@ def _alternation(phrases: tuple[str, ...]) -> re.Pattern:
 
 
 @lru_cache(maxsize=64)
-def _extra_re(extra: tuple[str, ...]) -> re.Pattern:
+def _extra_re(extra: tuple[str, ...]) -> re.Pattern[str]:
 	return _alternation(extra)
 
 
@@ -843,7 +851,7 @@ CHATBOT_RE = _alternation(tuple([
 
 
 @rule("TY010", "error", "bidirectional control character", "# T\n\ntext\u202e hidden\n", fixable=True)
-def r_ty010(doc: Doc, ctx) -> list[Finding]:
+def r_ty010(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if line.isascii():
@@ -857,7 +865,7 @@ def r_ty010(doc: Doc, ctx) -> list[Finding]:
 
 @rule("TY011", "error", "Unicode tag character (hidden data channel)",
 		"# T\n\ntext\U000E0041\U000E0042\n", fixable=True)
-def r_ty011(doc: Doc, ctx) -> list[Finding]:
+def r_ty011(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if line.isascii():
@@ -871,7 +879,7 @@ def r_ty011(doc: Doc, ctx) -> list[Finding]:
 
 @rule("TY012", "warning", "variation selector outside an emoji sequence",
 		"# T\n\ntext\ufe0f alone\n", fixable=True)
-def r_ty012(doc: Doc, ctx) -> list[Finding]:
+def r_ty012(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if line.isascii() or not doc.prose(i):
@@ -889,7 +897,7 @@ def r_ty012(doc: Doc, ctx) -> list[Finding]:
 
 @rule("META001", "warning", "tool metadata in front matter",
 		"---\ngenerator: chatgpt\n---\n\n# T\n")
-def r_meta001(doc: Doc, ctx) -> list[Finding]:
+def r_meta001(doc: Doc, ctx: Context) -> list[Finding]:
 	if doc.front_matter is None:
 		return []
 	start, end = doc.front_matter
@@ -902,7 +910,7 @@ def r_meta001(doc: Doc, ctx) -> list[Finding]:
 
 @rule("META002", "warning", "tool signature in a comment",
 		"# T\n\n<!-- generated with an AI assistant -->\n")
-def r_meta002(doc: Doc, ctx) -> list[Finding]:
+def r_meta002(doc: Doc, ctx: Context) -> list[Finding]:
 	pattern = re.compile(r"(generated (with|by)|written (with|by)|created (with|by))[^.]{0,60}"
 		r"(chatgpt|claude|copilot|gemini|gpt|language model|ai assistant)", re.I)
 	out = []
@@ -934,7 +942,7 @@ def _skeleton(token: str) -> str:
 
 @rule("XSCRIPT001", "warning", "mixed-script word",
 		"# T\n\nA p\u0430ypal name.\n")
-def r_xscript001(doc: Doc, ctx) -> list[Finding]:
+def r_xscript001(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if not doc.prose(i) or line.isascii():
@@ -953,7 +961,7 @@ def r_xscript001(doc: Doc, ctx) -> list[Finding]:
 
 @rule("XSCRIPT002", "warning", "confusable characters in a link",
 		"# T\n\n[ex\u0430mple.com](https://example.com)\n")
-def r_xscript002(doc: Doc, ctx) -> list[Finding]:
+def r_xscript002(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for link in doc.links:
 		if link.kind == "image":
@@ -974,14 +982,14 @@ def r_xscript002(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("SLOP001", "error", "stock phrase", "# T\n\nThis is a testament to the team.\n")
-def r_slop001(doc: Doc, ctx) -> list[Finding]:
+def r_slop001(doc: Doc, ctx: Context) -> list[Finding]:
 	markers = _markers(doc, ctx.slop_extra)
 	return [emit(doc, "SLOP001", i + 1, f"stock phrase '{phrase}'")
 		for i, row in enumerate(markers) for phrase in row["strong"]]
 
 
 @rule("SLOP010", "warning", "context-dependent stock word", "# T\n\nA rich landscape.\n")
-def r_slop010(doc: Doc, ctx) -> list[Finding]:
+def r_slop010(doc: Doc, ctx: Context) -> list[Finding]:
 	markers = _markers(doc, ctx.slop_extra)
 	return [emit(doc, "SLOP010", i + 1,
 		f"stock word '{phrase}'; keep it only if it is the domain's own term")
@@ -990,7 +998,7 @@ def r_slop010(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP002", "warning", "most list items start with a bold label",
 	  "# T\n\n- **One:** a\n- **Two:** b\n- **Three:** c\n- **Four:** d\n- **Five:** e\n")
-def r_slop002(doc: Doc, ctx) -> list[Finding]:
+def r_slop002(doc: Doc, ctx: Context) -> list[Finding]:
 	items = [line for i, line in enumerate(doc.lines) if doc.prose(i) and re.match(r"^\s*[-*+]\s+", line)]
 	labels = [line for line in items if re.match(r"^\s*[-*+]\s+\*\*[^*]+\*\*", line)]
 	if len(items) >= 5 and len(labels) / len(items) > 0.6:
@@ -1000,21 +1008,21 @@ def r_slop002(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP003", "error", "generic closing or outlook",
 	  "# T\n\nIn conclusion, the future looks bright.\n")
-def r_slop003(doc: Doc, ctx) -> list[Finding]:
+def r_slop003(doc: Doc, ctx: Context) -> list[Finding]:
 	pattern = re.compile(r"\b(?:in conclusion|the future looks bright|exciting times|in today's rapidly evolving)\b")
 	return [emit(doc, "SLOP003", i + 1, "generic closing or outlook")
 			for i, line in enumerate(doc.lines) if doc.prose(i) and pattern.search(slop_view(line))]
 
 
 @rule("SLOP004", "error", "not-only construction", "# T\n\nNot only fast but cheap.\n")
-def r_slop004(doc: Doc, ctx) -> list[Finding]:
+def r_slop004(doc: Doc, ctx: Context) -> list[Finding]:
 	pattern = re.compile(r"\bnot only\b.*\bbut\b")
 	return [emit(doc, "SLOP004", i + 1, "not-only construction")
 			for i, line in enumerate(doc.lines) if doc.prose(i) and pattern.search(slop_view(line))]
 
 
 @rule("SLOP005", "warning", "title-case heading", "# Strategic Negotiations And Global Partnerships\n")
-def r_slop005(doc: Doc, ctx) -> list[Finding]:
+def r_slop005(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for heading in doc.headings:
 		words = [word for word in heading.title.split() if word]
@@ -1029,13 +1037,13 @@ EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
 
 
 @rule("SLOP006", "warning", "emoji or symbol in heading", "# Launch 🚀\n")
-def r_slop006(doc: Doc, ctx) -> list[Finding]:
+def r_slop006(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "SLOP006", h.line, "emoji or symbol in heading")
 			for h in doc.headings if EMOJI.search(h.title)]
 
 
 @rule("SLOP007", "error", "filler phrase", "# T\n\nIt is important to note that it works.\n")
-def r_slop007(doc: Doc, ctx) -> list[Finding]:
+def r_slop007(doc: Doc, ctx: Context) -> list[Finding]:
 	markers = _markers(doc, ctx.slop_extra)
 	return [emit(doc, "SLOP007", i + 1, f"filler phrase '{phrase}'")
 		for i, row in enumerate(markers) for phrase in row["filler"]]
@@ -1047,7 +1055,7 @@ STATUS_CLAIMS = ["fully operational", "fully implemented", "fielded system",
 
 @rule("CLAIM001", "warning", "status claim needs evidence",
 	  "# T\n\nThe platform is fully operational.\n")
-def r_claim001(doc: Doc, ctx) -> list[Finding]:
+def r_claim001(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if not doc.prose(i):
@@ -1076,47 +1084,47 @@ PLACEHOLDER = re.compile(r"(example|placeholder|your[_-]|xxxx|changeme|dummy|red
 
 
 @rule("SEC001", "error", "private key committed", "# T\n\n-----BEGIN RSA PRIVATE KEY-----\n")
-def r_sec001(doc: Doc, ctx) -> list[Finding]:
+def r_sec001(doc: Doc, ctx: Context) -> list[Finding]:
 	return _secret_findings(doc, "SEC001")
 
 
 @rule("SEC002", "error", "cloud access key committed", "# T\n\nAKIAIOSFODNN7EXAMPLE\n")
-def r_sec002(doc: Doc, ctx) -> list[Finding]:
+def r_sec002(doc: Doc, ctx: Context) -> list[Finding]:
 	return _secret_findings(doc, "SEC002")
 
 
 @rule("SEC003", "error", "source-host token committed", "# T\n\nghp_" + "a" * 36 + "\n")
-def r_sec003(doc: Doc, ctx) -> list[Finding]:
+def r_sec003(doc: Doc, ctx: Context) -> list[Finding]:
 	return _secret_findings(doc, "SEC003")
 
 
 @rule("SEC004", "error", "API key committed", "# T\n\nsk-" + "a" * 30 + "\n")
-def r_sec004(doc: Doc, ctx) -> list[Finding]:
+def r_sec004(doc: Doc, ctx: Context) -> list[Finding]:
 	return _secret_findings(doc, "SEC004")
 
 
 @rule("SEC005", "error", "chat token committed", "# T\n\nxoxb-1234567890-abcdefghij\n")
-def r_sec005(doc: Doc, ctx) -> list[Finding]:
+def r_sec005(doc: Doc, ctx: Context) -> list[Finding]:
 	return _secret_findings(doc, "SEC005")
 
 
 @rule("SEC006", "error", "payment live key committed", "# T\n\nsk_live_" + "a" * 20 + "\n")
-def r_sec006(doc: Doc, ctx) -> list[Finding]:
+def r_sec006(doc: Doc, ctx: Context) -> list[Finding]:
 	return _secret_findings(doc, "SEC006")
 
 
 @rule("SEC007", "error", "cloud API key committed", "# T\n\nAIza" + "a" * 35 + "\n")
-def r_sec007(doc: Doc, ctx) -> list[Finding]:
+def r_sec007(doc: Doc, ctx: Context) -> list[Finding]:
 	return _secret_findings(doc, "SEC007")
 
 
 @rule("SEC008", "error", "JSON Web Token committed", "# T\n\neyJ" + "a" * 12 + "." + "b" * 12 + "." + "c" * 12 + "\n")
-def r_sec008(doc: Doc, ctx) -> list[Finding]:
+def r_sec008(doc: Doc, ctx: Context) -> list[Finding]:
 	return _secret_findings(doc, "SEC008")
 
 
 @rule("SEC009", "warning", "credential-shaped assignment", "# T\n\napi_key = \"abcd1234efgh5678\"\n")
-def r_sec009(doc: Doc, ctx) -> list[Finding]:
+def r_sec009(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if not doc.prose(i):
@@ -1138,13 +1146,13 @@ GENERIC_LINK = {"here", "click here", "this link", "link", "read more", "this", 
 
 
 @rule("LINK001", "error", "dead local link", "# T\n\n[a](gone.md)\n")
-def r_link001(doc: Doc, ctx) -> list[Finding]:
+def r_link001(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "LINK001", link.line, f"dead link {link.target}", link.col)
 			for link in doc.links if _resolution(doc, link.target, ctx)[0] == "missing"]
 
 
 @rule("LINK002", "warning", "missing anchor", "# T\n\n[a](#nowhere)\n")
-def r_link002(doc: Doc, ctx) -> list[Finding]:
+def r_link002(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for link in doc.links:
 		status, reason = _resolution(doc, link.target, ctx)
@@ -1154,13 +1162,13 @@ def r_link002(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("LINK003", "warning", "workspace link not mounted", "# T\n\n[out](../../../outside.md)\n")
-def r_link003(doc: Doc, ctx) -> list[Finding]:
+def r_link003(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "LINK003", link.line, f"workspace link not mounted: {link.target}", link.col)
 			for link in doc.links if _resolution(doc, link.target, ctx)[0] == "outside"]
 
 
 @rule("LINK004", "error", "dead external link", "# T\n\n[a](https://example.com)\n")
-def r_link004(doc: Doc, ctx) -> list[Finding]:
+def r_link004(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for link in doc.links:
 		result = ctx.link_results.get(link.target)
@@ -1171,7 +1179,7 @@ def r_link004(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("LINK005", "warning", "external link refused or rate limited", "# T\n\n[a](https://example.org)\n")
-def r_link005(doc: Doc, ctx) -> list[Finding]:
+def r_link005(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for link in doc.links:
 		result = ctx.link_results.get(link.target)
@@ -1182,19 +1190,19 @@ def r_link005(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("LINK006", "warning", "non-descriptive link text", "# T\n\n[click here](https://example.com)\n")
-def r_link006(doc: Doc, ctx) -> list[Finding]:
+def r_link006(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "LINK006", link.line, f"non-descriptive link text '{link.text}'", link.col)
 			for link in doc.links if link.kind != "image" and link.text.strip().lower() in GENERIC_LINK]
 
 
 @rule("LINK007", "warning", "local link has the wrong case", "# T\n\n[a](Cased.md)\n")
-def r_link007(doc: Doc, ctx) -> list[Finding]:
+def r_link007(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "LINK007", link.line, f"path case does not match: {link.target}", link.col)
 			for link in doc.links if _resolution(doc, link.target, ctx)[0] == "case"]
 
 
 @rule("LINK008", "warning", "bare URL in prose", "# T\n\nSee https://example.com for details.\n")
-def r_link008(doc: Doc, ctx) -> list[Finding]:
+def r_link008(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for i, line in enumerate(doc.lines):
 		if not doc.prose(i):
@@ -1208,14 +1216,14 @@ def r_link008(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("A11Y001", "warning", "image without alt text", "# T\n\n![](picture.png)\n")
-def r_a11y001(doc: Doc, ctx) -> list[Finding]:
+def r_a11y001(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "A11Y001", link.line, f"image has no alt text: {link.target}", link.col)
 			for link in doc.links if link.kind == "image" and not link.text.strip()]
 
 
 @rule("A11Y002", "warning", "image alt text is a filename or filler",
 	  "# T\n\n![screenshot.png](picture.png)\n")
-def r_a11y002(doc: Doc, ctx) -> list[Finding]:
+def r_a11y002(doc: Doc, ctx: Context) -> list[Finding]:
 	out = []
 	for link in doc.links:
 		if link.kind != "image" or not link.text.strip():
@@ -1227,7 +1235,7 @@ def r_a11y002(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("A11Y003", "warning", "table header cell is empty", "# T\n\n| A |  |\n|---|---|\n| 1 | 2 |\n")
-def r_a11y003(doc: Doc, ctx) -> list[Finding]:
+def r_a11y003(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "A11Y003", table.header_line, f"table header cell {k + 1} is empty")
 			for table in doc.tables for k in table.empty_header]
 
@@ -1245,7 +1253,7 @@ def _entries(directory: Path) -> tuple[frozenset[str], frozenset[str]]:
 		return frozenset(), frozenset()
 
 
-def _resolution(doc: Doc, target: str, ctx) -> tuple[str, str]:
+def _resolution(doc: Doc, target: str, ctx: Context) -> tuple[str, str]:
 	"""Classify a link target: external, mailto, anchor, ok, missing, case, outside, skip."""
 	target = target.strip()
 	if not target or target.startswith(("http://", "https://")):
@@ -1314,7 +1322,7 @@ def _sentences(doc: Doc) -> list[tuple[int, str]]:
 	return out
 
 
-def _prose_stats(doc: Doc) -> dict:
+def _prose_stats(doc: Doc) -> dict[str, Any]:
 	if "prose_stats" in doc.features:
 		return doc.features["prose_stats"]
 	words = hedges = nominal = 0
@@ -1334,7 +1342,8 @@ def _slop_weight(doc: Doc, extra: list[str]) -> tuple[float, list[str], int]:
 	words = sum(len(re.sub(r"[*_`#>|]", " ", line).split()) for i, line in enumerate(doc.lines) if doc.prose(i))
 	if words == 0:
 		return 0.0, [], 0
-	weight, markers = 0, []
+	weight = 0
+	markers: list[str] = []
 	for row in _markers(doc, extra):
 		weight += 2 * len(row["strong"]) + 2 * len(row["filler"])
 		weight += 2 * len(row["chatbot"]) + (1 if row["vague"] else 0)
@@ -1360,7 +1369,7 @@ NOT_JUST = re.compile(r"\b(?:it is|it'?s|this is|that is)\s+not\s+(?:just|only|m
 
 
 @rule("SLOP008", "error", "chatbot artifact", "# T\n\nI hope this helps.\n", fixable=True)
-def r_slop008(doc: Doc, ctx) -> list[Finding]:
+def r_slop008(doc: Doc, ctx: Context) -> list[Finding]:
 	markers = _markers(doc, ctx.slop_extra)
 	return [emit(doc, "SLOP008", i + 1, f"chatbot artifact '{phrase}'")
 		for i, row in enumerate(markers) for phrase in row["chatbot"]]
@@ -1368,14 +1377,14 @@ def r_slop008(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP009", "error", "not-just construction",
 	  "# T\n\nIt is not just a tool, it is a partner.\n")
-def r_slop009(doc: Doc, ctx) -> list[Finding]:
+def r_slop009(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "SLOP009", i + 1, "not-just construction")
 			for i, line in enumerate(doc.lines) if doc.prose(i) and NOT_JUST.search(slop_view(line))]
 
 
 @rule("SLOP011", "warning", "repeated sentence opening",
 	"# T\n\nThe system is fast. The system is safe. The system is clear. The system is cheap. The system is small. The system is quiet. The system is quick. The system is ready.\n")
-def r_slop011(doc: Doc, ctx) -> list[Finding]:
+def r_slop011(doc: Doc, ctx: Context) -> list[Finding]:
 	sentences = _sentences(doc)
 	if len(sentences) < 8:
 		return []
@@ -1391,14 +1400,14 @@ def r_slop011(doc: Doc, ctx) -> list[Finding]:
 
 
 @rule("SLOP012", "warning", "formulaic section heading", "# T\n\n## Future outlook\n\nText.\n")
-def r_slop012(doc: Doc, ctx) -> list[Finding]:
+def r_slop012(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "SLOP012", h.line, f"formulaic heading '{h.title}'")
 		for h in doc.headings if h.title.lower().strip(" :") in FORMULA_HEADINGS]
 
 
 @rule("SLOP013", "warning", "vague attribution with no citation",
 	"# T\n\nExperts say the system works.\n")
-def r_slop013(doc: Doc, ctx) -> list[Finding]:
+def r_slop013(doc: Doc, ctx: Context) -> list[Finding]:
 	markers = _markers(doc, ctx.slop_extra)
 	return [emit(doc, "SLOP013", i + 1, "vague attribution with no citation")
 		for i, row in enumerate(markers) if row["vague"]]
@@ -1413,7 +1422,7 @@ STOPWORDS = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with
 
 @rule("SLOP015", "warning", "uniform sentence lengths",
 	"# T\n\n" + "The system is fast. " * 12 + "\n")
-def r_slop015(doc: Doc, ctx) -> list[Finding]:
+def r_slop015(doc: Doc, ctx: Context) -> list[Finding]:
 	sentences = _sentences(doc)
 	if len(sentences) < 12:
 		return []
@@ -1429,7 +1438,7 @@ def r_slop015(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP016", "warning", "hedging density",
 	"# T\n\n" + ("word " * 150) + "It may be, it might be, it could possibly be, it is perhaps arguably likely probably potentially generally typically somewhat.\n")
-def r_slop016(doc: Doc, ctx) -> list[Finding]:
+def r_slop016(doc: Doc, ctx: Context) -> list[Finding]:
 	stats = _prose_stats(doc)
 	words, hedges = stats["words"], stats["hedges"]
 	if words < 150:
@@ -1442,7 +1451,7 @@ def r_slop016(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP017", "warning", "nominalisation density",
 	"# T\n\n" + ("word " * 150) + "Implementation documentation management organisation development assessment requirement performance improvement agreement maintenance.\n")
-def r_slop017(doc: Doc, ctx) -> list[Finding]:
+def r_slop017(doc: Doc, ctx: Context) -> list[Finding]:
 	stats = _prose_stats(doc)
 	words, count = stats["words"], stats["nominal"]
 	if words < 150:
@@ -1455,7 +1464,7 @@ def r_slop017(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP018", "warning", "long sentences",
 	"# T\n\n" + ("This sentence keeps adding another clause and another qualifier until the reader has lost the thread of what it was meant to say in the first place, and then it adds one more clause for good measure so that the point is buried under qualification and repetition. " * 8) + "\n")
-def r_slop018(doc: Doc, ctx) -> list[Finding]:
+def r_slop018(doc: Doc, ctx: Context) -> list[Finding]:
 	sentences = _sentences(doc)
 	if len(sentences) < 8:
 		return []
@@ -1470,7 +1479,7 @@ def r_slop018(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP019", "warning", "repeated phrase",
 	"# T\n\n" + ("The system will handle every request that arrives at the gateway and it will record the result for the operator. " * 5) + "\n")
-def r_slop019(doc: Doc, ctx) -> list[Finding]:
+def r_slop019(doc: Doc, ctx: Context) -> list[Finding]:
 	seen: dict[tuple[str, ...], list[int]] = {}
 	for line, sentence in _sentences(doc):
 		if len(sentence.split()) < 15:
@@ -1492,7 +1501,7 @@ def r_slop019(doc: Doc, ctx) -> list[Finding]:
 
 @rule("SLOP020", "warning", "inflating participle clause",
 	"# T\n\nThe port opened in 1990, highlighting its role.\n")
-def r_slop020(doc: Doc, ctx) -> list[Finding]:
+def r_slop020(doc: Doc, ctx: Context) -> list[Finding]:
 	return [emit(doc, "SLOP020", i + 1,
 		f"clause '{match.group(0).lstrip(', ')}' comments on the fact; cut it or state the claim")
 		for i, line in enumerate(doc.lines) if doc.prose(i)
@@ -1522,7 +1531,7 @@ def _worst_paragraph(doc: Doc, extra: list[str]) -> tuple[int, float] | None:
 	return best
 
 
-def _paragraph_profiles(doc: Doc, extra: list[str]) -> list[dict]:
+def _paragraph_profiles(doc: Doc, extra: list[str]) -> list[dict[str, Any]]:
 	markers = _markers(doc, extra)
 	out = []
 	words = weight = 0
@@ -1550,13 +1559,15 @@ def _paragraph_profiles(doc: Doc, extra: list[str]) -> list[dict]:
 				"markers": sorted(set(strong)), "soft": sorted(set(soft)),
 				"text": " ".join(parts)[:140]})
 		words = weight = 0
-		parts, strong, soft = [], [], []
+		parts: list[str] = []
+	strong: list[str] = []
+	soft: list[str] = []
 	return out
 
 
 @rule("SLOP014", "warning", "document slop density",
 	"# T\n\n" + ("word " * 120) + "This is a testament. It is important to note that experts say it works. In order to begin, a myriad of things.\n")
-def r_slop014(doc: Doc, ctx) -> list[Finding]:
+def r_slop014(doc: Doc, ctx: Context) -> list[Finding]:
 	density, markers, words = _slop_weight(doc, ctx.slop_extra)
 	if words < 120 or density <= ctx.cfg.slop_max_density:
 		return []
@@ -1595,7 +1606,7 @@ class Config:
 	allow_hosts: set[str] = field(default_factory=set)
 	check_ignores: bool = False
 	warnings: list[str] = field(default_factory=list)
-	raw: dict = field(default_factory=dict)
+	raw: dict[str, Any] = field(default_factory=dict)
 
 
 CONFIG_KEYS = {"exclude", "ignore", "strict", "rules", "slop", "baseline", "links",
@@ -1611,8 +1622,6 @@ TOOL_NAMES = ("verify", "rewrite", "reader", "learn-voice", "learn-edits", "pr",
 
 def _has_table(pyproject: Path) -> bool:
 	"""Whether pyproject.toml configures docs-qa. An unreadable one counts, so the error is reported."""
-	if tomllib is None:
-		return True
 	try:
 		tools = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool") or {}
 	except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
@@ -1772,14 +1781,15 @@ def url_allowed(url: str, allow_hosts: set[str]) -> tuple[bool, str]:
 
 
 def _opener(allow_hosts: set[str]):
-	from urllib.request import HTTPRedirectHandler, build_opener
+	from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 	class _GuardedRedirect(HTTPRedirectHandler):
 		def __init__(self, allow_hosts: set[str]):
 			super().__init__()
 			self.allow_hosts = allow_hosts
 
-		def redirect_request(self, req, fp, code, msg, headers, newurl):
+		def redirect_request(self, req: Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage,
+				newurl: str) -> Request | None:
 			ok, why = url_allowed(newurl, self.allow_hosts)
 			if not ok:
 				raise ValueError(f"redirect refused: {why}")
@@ -1788,7 +1798,7 @@ def _opener(allow_hosts: set[str]):
 	return build_opener(_GuardedRedirect(allow_hosts))
 
 
-def check_url(url: str, timeout: float, allow_hosts: set[str]) -> dict:
+def check_url(url: str, timeout: float, allow_hosts: set[str]) -> dict[str, Any]:
 	ok, why = url_allowed(url, allow_hosts)
 	if not ok:
 		return {"status": "blocked", "code": why, "at": time.time()}
@@ -1822,7 +1832,7 @@ def check_url(url: str, timeout: float, allow_hosts: set[str]) -> dict:
 	return {"status": status, "code": code, "at": time.time()}
 
 
-def load_cache(root: Path) -> dict:
+def load_cache(root: Path) -> dict[str, Any]:
 	path = root / ".docs-qa-cache.json"
 	try:
 		data = json.loads(path.read_text(encoding="utf-8"))
@@ -1831,7 +1841,7 @@ def load_cache(root: Path) -> dict:
 		return {}
 
 
-def save_cache(root: Path, entries: dict) -> None:
+def save_cache(root: Path, entries: dict[str, Any]) -> None:
 	path = root / ".docs-qa-cache.json"
 	try:
 		tmp = path.with_suffix(".tmp")
@@ -1842,9 +1852,9 @@ def save_cache(root: Path, entries: dict) -> None:
 
 
 def external_results(urls: list[str], cfg: Config, refresh: bool, timeout: float,
-					 rate: float, cache: dict) -> dict:
-	results: dict[str, dict] = {}
-	todo = []
+					 rate: float, cache: dict[str, Any]) -> dict[str, Any]:
+	results: dict[str, dict[str, Any]] = {}
+	todo: list[str] = []
 	for url in urls:
 		entry = cache.get(url)
 		if not refresh and entry and time.time() - float(entry.get("at", 0)) < cfg.link_ttl:
@@ -1855,7 +1865,7 @@ def external_results(urls: list[str], cfg: Config, refresh: bool, timeout: float
 	import threading
 	lock = threading.Lock()
 
-	def run(url: str) -> tuple[str, dict]:
+	def run(url: str) -> tuple[str, dict[str, Any]]:
 		try:
 			host = urlsplit(url).hostname or ""
 		except ValueError:
@@ -1886,7 +1896,7 @@ class Context:
 	root: Path
 	cfg: Config
 	slop_extra: list[str]
-	link_results: dict[str, dict]
+	link_results: dict[str, dict[str, Any]]
 	docs: dict[Path, Doc] = field(default_factory=dict)
 	warnings: list[str] = field(default_factory=list)
 
@@ -1968,7 +1978,7 @@ def collect_files(root: Path, paths: list[Path], excludes: list[str]) -> list[Pa
 	return sorted(unique.values(), key=lambda p: str(p))
 
 
-def check_one(path_text: str, root_text: str, cfg: Config) -> list[dict]:
+def check_one(path_text: str, root_text: str, cfg: Config) -> list[dict[str, Any]]:
 	path, root = Path(path_text), Path(root_text)
 	try:
 		text = path.read_text(encoding="utf-8")
@@ -2058,11 +2068,11 @@ def asset_findings(root: Path, docs: list[Doc]) -> tuple[list[Finding], int]:
 
 def run(root: Path, files: list[Path], cfg: Config, links: bool, refresh: bool,
 		timeout: float, rate: float, max_links: int, jobs: int = 1,
-		assets: bool = False, review: bool = False) -> tuple[list[Finding], dict]:
-	stats = {"files": len(files), "links_checked": 0, "links_skipped": 0, "jobs": jobs,
+		assets: bool = False, review: bool = False) -> tuple[list[Finding], dict[str, Any]]:
+	stats: dict[str, Any] = {"files": len(files), "links_checked": 0, "links_skipped": 0, "jobs": jobs,
 		"assets_scanned": 0}
 	if jobs > 1 and not links and len(files) > 1:
-		rows: list[dict] = []
+		rows: list[dict[str, Any]] = []
 		try:
 			from concurrent.futures import ProcessPoolExecutor
 
@@ -2120,7 +2130,8 @@ def apply_baseline(findings: list[Finding], root: Path, path: Path) -> tuple[lis
 		return findings, [f"{path}: baseline unreadable; ignored"]
 	entries = data.get("findings", []) if isinstance(data, dict) else []
 	known = {entry.get("fingerprint"): entry for entry in entries if isinstance(entry, dict)}
-	kept, used = [], set()
+	kept: list[Finding] = []
+	used: set[str] = set()
 	for finding in findings:
 		fingerprint = finding.fingerprint(rel_path(finding.path, root))
 		if fingerprint in known:
@@ -2257,15 +2268,16 @@ PROTECTED = re.compile(
 	r"|\b(?:not|no|never|none|nothing|without|cannot|nor)\b|n't\b", re.I)
 
 
-def _protected_tokens(line: str) -> Counter:
+def _protected_tokens(line: str) -> Counter[str]:
 	for char, straight in QUOTES.items():
 		line = line.replace(char, straight)
 	line = re.sub(r"without further ado", "", line, flags=re.I)  # an announcement, not a negation
 	return Counter(token.lower() for token in PROTECTED.findall(line))
 
 
-def _map_outside_code(line: str, fn) -> str:
-	parts, pos = [], 0
+def _map_outside_code(line: str, fn: Callable[[str], str]) -> str:
+	parts: list[str] = []
+	pos = 0
 	for match in CODE_SPAN.finditer(line):
 		parts.append(fn(line[pos:match.start()]))
 		parts.append(match.group(0))
@@ -2276,7 +2288,8 @@ def _map_outside_code(line: str, fn) -> str:
 
 def _replace_keep_case(pattern: str, replacement: str, text: str, words: bool = False) -> str:
 	"""Replace, keeping the sentence's capital. words=True also spares names and compounds."""
-	out, pos, capitalise = [], 0, False
+	out: list[str] = []
+	pos, capitalise = 0, False
 	for match in re.finditer(pattern, text, re.I):
 		chunk = text[pos:match.start()]
 		out.append(_capitalise_first(chunk) if capitalise else chunk)
@@ -2302,7 +2315,7 @@ ARTICLE = re.compile(r"\b([Aa]) ((?!one\b|once\b|eu)[aeioAEIO][A-Za-z'-]*)")
 
 
 def _fix_articles(text: str) -> str:
-	def sub(match):
+	def sub(match: re.Match[str]) -> str:
 		article = "An" if match.group(1) == "A" else "an"
 		return f"{article} {match.group(2)}"
 	return ARTICLE.sub(sub, text)
@@ -2338,7 +2351,8 @@ def fix_text(doc: Doc, prose: bool = True, carriers: bool = True, metadata: bool
 					for pattern, replacement in SLOP_REWRITE:
 						rewritten = _replace_keep_case(pattern, replacement, rewritten, words=True)
 					return _fix_articles(rewritten) if rewritten != chunk else chunk
-				parts, pos = [], 0
+				parts: list[str] = []
+				pos = 0
 				for quoted in QUOTED.finditer(text):
 					parts.append(outside_quotes(text[pos:quoted.start()]))
 					parts.append(quoted.group(0))
@@ -2466,7 +2480,7 @@ def render_text(findings: list[Finding], root: Path, errors_only: bool) -> str:
 	return "\n".join(rows)
 
 
-def render_json(findings: list[Finding], root: Path, stats: dict, elapsed: float) -> str:
+def render_json(findings: list[Finding], root: Path, stats: dict[str, Any], elapsed: float) -> str:
 	errors = sum(1 for f in findings if f.severity == "error")
 	return json.dumps({
 		"tool": "docs-qa", "version": VERSION,
@@ -2709,6 +2723,10 @@ def main(argv: list[str] | None = None) -> int:
 	cfg.check_ignores = args.check_ignores
 	if args.slop_score:
 		cfg.slop_max_density = 0.0
+	findings: list[Finding] = []
+	stats: dict[str, Any] = {}
+	changed_paths: list[Path] | None = None
+	started = time.time()
 	if args.stdin:
 		if args.paths or args.changed:
 			print("docs-qa: --stdin cannot be combined with paths or --changed", file=sys.stderr)
@@ -2725,14 +2743,13 @@ def main(argv: list[str] | None = None) -> int:
 		findings.extend(Finding("warning", "CFG001", config_path or root, 1, message) for message in cfg.warnings)
 		stats = {"files": 1, "links_checked": 0, "links_skipped": 0, "jobs": 1, "assets_scanned": 0,
 			"docs": [doc]}
-		files = []
-		started = time.time()
+		files: list[Path] = []
 	elif args.changed:
-		changed, base = changed_files(root, args.base)
-		if changed is None:
+		changed_paths, base = changed_files(root, args.base)
+		if changed_paths is None:
 			print(f"docs-qa: {base}", file=sys.stderr)
 			return 2
-		files = collect_files(root, changed, cfg.excludes)
+		files = collect_files(root, changed_paths, cfg.excludes)
 		if not args.quiet:
 			print(f"docs-qa: {len(files)} changed Markdown file(s) since {base[:12]}", file=sys.stderr)
 	else:
@@ -2740,10 +2757,8 @@ def main(argv: list[str] | None = None) -> int:
 		files = collect_files(root, paths, cfg.excludes)
 	if not args.stdin:
 		jobs = 1 if args.slop_review else (args.jobs if args.jobs > 0 else ((os.cpu_count() or 1) if len(files) >= 200 else 1))
-
-		started = time.time()
 		if args.fix or args.strip_watermarks or args.strip_metadata or args.rewrite_slop:
-			changed = 0
+			fixed = 0
 			for path in files:
 				try:
 					text = path.read_text(encoding="utf-8")
@@ -2755,7 +2770,7 @@ def main(argv: list[str] | None = None) -> int:
 				new_text, changes = fix_text(doc, prose=prose_fix, carriers=carriers,
 					metadata=args.strip_metadata, rewrite_slop=args.rewrite_slop)
 				if changes and new_text != text:
-					changed += 1
+					fixed += 1
 					if args.diff:
 						from difflib import unified_diff
 
@@ -2764,8 +2779,8 @@ def main(argv: list[str] | None = None) -> int:
 							fromfile=str(path), tofile=f"{path} (fixed)"))
 					else:
 						path.write_text(new_text, encoding="utf-8")
-			if changed and not args.quiet:
-				print(f"docs-qa: fixed {changed} file(s)")
+			if fixed and not args.quiet:
+				print(f"docs-qa: fixed {fixed} file(s)")
 
 		findings, stats = run(root, files, cfg, args.links, args.refresh, args.timeout, args.rate,
 			args.max_links, jobs, assets=args.assets, review=args.slop_review)
@@ -2777,7 +2792,7 @@ def main(argv: list[str] | None = None) -> int:
 			explicit, configured = docsqa_ext.enabled_names(cfg, args.check)
 			narrowed = files if args.paths or args.changed else None
 			if narrowed is not None:  # checks on other file types still honour the paths given
-				others = changed if args.changed else [Path(p) for p in args.paths]
+				others = changed_paths or [Path(p) for p in args.paths]
 				narrowed = narrowed + [f.resolve() for p in others for f in (p.rglob("*") if p.is_dir() else [p])
 					if f.is_file() and f.suffix.lower() != ".md"]
 			project = docsqa_ext.Project(root, cfg, narrowed, args.allow_exec)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Types:
+
+- `pyrefly.toml` runs the strict preset over every Python file, tests included. `pyrefly check` reports nothing, and CI runs it.
+- The 426 findings it first reported are fixed, not silenced: `Rule.fn` and `Check.fn` are callables, `stats`, `features` and the JSON tables carry real types, and the test classes share one base class instead of copying `setUp` around.
+
 Added:
 
 - `TYPE002`, each document type's own rule, and `TERM002`, project terms used before they are explained.
@@ -21,8 +26,10 @@ Changed:
 
 Fixed:
 
+- `--fix` with `--check` crashed on an integer where it expected a list of paths.
 - The word rules no longer read link destinations and bare URLs as prose.
 - `TERM002` no longer reports the first half of a name that wraps across lines.
+- The MCP tool call caught `UnicodeDecodeError` after `ValueError`, which already covers it.
 - A `pyproject.toml` without a `[tool.docs-qa]` table no longer hides `.docs-qa.toml`.
 - `GLOSS001` counted no word that ended a sentence.
 

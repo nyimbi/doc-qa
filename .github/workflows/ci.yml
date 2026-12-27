@@ -27,6 +27,17 @@ jobs:
         run: python docs_qa.py --root . --strict
       - name: Site is current
         run: python site/build.py --check
+  types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install the type checker
+        run: python -m pip install pyrefly==1.5.3
+      - name: Type check
+        run: pyrefly check
   conformance:
     runs-on: ubuntu-latest
     steps:

@@ -11,6 +11,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import Any
 
 import docs_qa as dq
 
@@ -18,6 +19,12 @@ from . import UsageError
 
 PRECISION_FILE = ".docs-qa-precision.json"
 LABELS_FILE = ".docs-qa-labels.jsonl"
+
+# A label record is written by `label` and read back from JSON, so its values are checked at runtime.
+Label = dict[str, Any]
+LabelKey = tuple[str, str]
+PrecisionRow = dict[str, float | int]
+ScoreRow = dict[str, float]
 
 
 def wilson(true: int, total: int, z: float = 1.96) -> tuple[float, float]:
@@ -30,8 +37,8 @@ def wilson(true: int, total: int, z: float = 1.96) -> tuple[float, float]:
 	return max(0.0, middle - half), min(1.0, middle + half)
 
 
-def read_labels(paths: list[Path]) -> dict[tuple, dict]:
-	labels: dict[tuple, dict] = {}
+def read_labels(paths: list[Path]) -> dict[LabelKey, Label]:
+	labels: dict[LabelKey, Label] = {}
 	for path in paths:
 		if not path.is_file():
 			raise UsageError(f"no labels file {path}")
@@ -47,14 +54,14 @@ def read_labels(paths: list[Path]) -> dict[tuple, dict]:
 	return labels
 
 
-def precision_table(labels: dict[tuple, dict]) -> dict:
+def precision_table(labels: dict[LabelKey, Label]) -> dict[str, PrecisionRow]:
 	counts: dict[str, list[int]] = {}
 	for item in labels.values():
 		if isinstance(item["label"], bool):
 			row = counts.setdefault(item["rule"], [0, 0])
 			row[0] += item["label"]
 			row[1] += 1
-	table = {}
+	table: dict[str, PrecisionRow] = {}
 	for rule, (true, total) in sorted(counts.items()):
 		low, high = wilson(true, total)
 		table[rule] = {"labelled": total, "true": true, "precision": round(true / total, 3),
@@ -62,7 +69,7 @@ def precision_table(labels: dict[tuple, dict]) -> dict:
 	return table
 
 
-def load_precision(path: Path) -> dict:
+def load_precision(path: Path) -> dict[str, PrecisionRow]:
 	try:
 		table = json.loads(path.read_text(encoding="utf-8"))
 		for row in table.values():
@@ -72,12 +79,13 @@ def load_precision(path: Path) -> dict:
 	return table
 
 
-def describe(rule: str, row: dict) -> str:
+def describe(rule: str, row: PrecisionRow) -> str:
 	return (f"precision here: {row['precision']:.0%} of {row['labelled']} labelled findings "
 		f"(95% interval {row['low']:.0%} to {row['high']:.0%})")
 
 
-def demote(findings: list, table: dict, minimum: float = 0.7, labels: int = 10) -> set[str]:
+def demote(findings: list[dq.Finding], table: dict[str, PrecisionRow], minimum: float = 0.7,
+		labels: int = 10) -> set[str]:
 	"""Lower findings of weak rules one severity. A rule is weak when even its upper bound is under `minimum`."""
 	from dataclasses import replace
 
@@ -100,7 +108,7 @@ def label_main(argv: list[str]) -> int:
 	args = parser.parse_args(argv)
 	root = args.root.resolve()
 	target = args.labels or root / LABELS_FILE
-	done = set(read_labels([target])) if target.is_file() else set()
+	done: set[LabelKey] = set(read_labels([target])) if target.is_file() else set()
 	cfg, _ = dq.load_config(root, None)
 	files = dq.collect_files(root, [path.resolve() for path in args.paths] or [root], cfg.excludes)
 	findings, _ = dq.run(root, files, cfg, False, False, 10.0, 0.0, 0)
@@ -166,9 +174,9 @@ def category(rule: str) -> str:
 	return next((name for name, prefixes in CATEGORIES.items() if rule.startswith(prefixes)), "integrity")
 
 
-def scores_by_file(findings: list, files: list[Path], root: Path) -> dict[str, dict]:
+def scores_by_file(findings: list[dq.Finding], files: list[Path], root: Path) -> dict[str, ScoreRow]:
 	"""rel path -> {words, category: weighted findings}."""
-	table: dict[str, dict] = {}
+	table: dict[str, ScoreRow] = {}
 	for path in files:
 		try:
 			words = len(path.read_text(encoding="utf-8", errors="ignore").split())
@@ -182,26 +190,27 @@ def scores_by_file(findings: list, files: list[Path], root: Path) -> dict[str, d
 	return table
 
 
-def score(weighted: float, words: int) -> int:
+def score(weighted: float, words: float) -> int:
 	"""100 with no findings; 10 points off per weighted finding per 1,000 words (short files count as 1,000)."""
 	return max(0, round(100 - 10 * weighted * 1000 / max(words, 1000)))
 
 
-def render_scores(table: dict[str, dict]) -> str:
+def render_scores(table: dict[str, ScoreRow]) -> str:
 	words = sum(row["words"] for row in table.values())
 	lines = [f"{name:10} {score(sum(row[name] for row in table.values()), words):3}"
 		for name in ("integrity", "truth", "usability", "style")]
 	return "\n".join(["scores (100 is clean; optional checks that did not run cannot lower them)", *lines])
 
 
-def ratchet(table: dict[str, dict], path: Path) -> list[str]:
+def ratchet(table: dict[str, ScoreRow], path: Path) -> list[str]:
 	"""Compare each file with its recorded best; record improvements when nothing dropped."""
 	try:
 		recorded = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 		assert isinstance(recorded, dict)
 	except (OSError, ValueError, AssertionError):
 		raise UsageError(f"{path} is not a ratchet file") from None
-	drops, updated = [], dict(recorded)
+	drops: list[str] = []
+	updated: dict[str, Any] = dict(recorded)
 	for rel, row in table.items():
 		now = {name: score(row[name], row["words"]) for name in ("integrity", "truth", "usability", "style")}
 		before = recorded.get(rel, {})

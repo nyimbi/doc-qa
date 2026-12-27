@@ -8,13 +8,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any, BinaryIO
 from urllib.parse import unquote, urlparse
 
 import docs_qa as dq
 
 
-def lint(root: Path, path: Path, text: str) -> list:
+def lint(root: Path, path: Path, text: str) -> list[dq.Finding]:
 	cfg, _ = dq.load_config(root, None)
 	if dq.is_excluded(dq.rel_path(path, root), cfg.excludes):
 		return []
@@ -24,7 +26,7 @@ def lint(root: Path, path: Path, text: str) -> list:
 	return sorted(dq.check_doc(doc, ctx), key=lambda f: (f.line, f.rule))
 
 
-def report(findings: list) -> str:
+def report(findings: list[dq.Finding]) -> str:
 	return "\n".join(f"{f.line}:{f.col} {f.severity} {f.rule} {f.message}" for f in findings) or "no findings"
 
 
@@ -37,7 +39,7 @@ def inside(root: Path, name: str) -> Path:
 
 # --------------------------------------------------------------------------- MCP
 
-def schema(**properties: str) -> dict:
+def schema(**properties: str) -> dict[str, Any]:
 	return {"type": "object", "properties": {key: {"type": "string", "description": value}
 		for key, value in properties.items()}, "required": list(properties)}
 
@@ -49,7 +51,7 @@ MCP_TOOLS = {
 }
 
 
-def call_tool(root: Path, name: str, args: dict) -> str:
+def call_tool(root: Path, name: str, args: dict[str, Any]) -> str:
 	if name == "check_text":
 		return report(lint(root, root / "draft.md", str(args["text"])))
 	if name == "check_file":
@@ -62,23 +64,24 @@ def call_tool(root: Path, name: str, args: dict) -> str:
 	raise ValueError(f"unknown tool {name}")
 
 
-def mcp_reply(root: Path, message: dict) -> dict | None:
+def mcp_reply(root: Path, message: dict[str, Any]) -> dict[str, Any] | None:
 	if "id" not in message:  # a notification
 		return None
 	method, params = message.get("method"), message.get("params") or {}
-	reply: dict = {"jsonrpc": "2.0", "id": message["id"]}
+	reply: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
 	if method == "initialize":
-		reply["result"] = {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}},
-			"serverInfo": {"name": "docs-qa", "version": dq.VERSION}}
+		result: dict[str, Any] = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
+			"capabilities": {"tools": {}}, "serverInfo": {"name": "docs-qa", "version": dq.VERSION}}
+		reply["result"] = result
 	elif method == "ping":
-		reply["result"] = {}
+		reply["result"] = dict[str, Any]()
 	elif method == "tools/list":
 		reply["result"] = {"tools": [{"name": name, "description": text, "inputSchema": shape}
 			for name, (text, shape) in MCP_TOOLS.items()]}
 	elif method == "tools/call":
 		try:
 			text, failed = call_tool(root, params.get("name", ""), params.get("arguments") or {}), False
-		except (KeyError, ValueError, OSError, UnicodeDecodeError) as exc:
+		except (KeyError, ValueError, OSError) as exc:  # UnicodeDecodeError is a ValueError
 			text, failed = f"{type(exc).__name__}: {exc}", True
 		reply["result"] = {"content": [{"type": "text", "text": text}], "isError": failed}
 	else:
@@ -103,7 +106,7 @@ def mcp_main(argv: list[str]) -> int:
 
 # --------------------------------------------------------------------------- LSP
 
-def frames(stream):
+def frames(stream: BinaryIO) -> Iterator[dict[str, Any]]:
 	while True:
 		length = 0
 		while (header := stream.readline()) not in (b"\r\n", b"\n"):
@@ -115,16 +118,16 @@ def frames(stream):
 		yield json.loads(stream.read(length))
 
 
-def send(stream, message: dict) -> None:
+def send(stream: BinaryIO, message: dict[str, Any]) -> None:
 	body = json.dumps({"jsonrpc": "2.0", **message}).encode()
 	stream.write(b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
 	stream.flush()
 
 
-def diagnostics(root: Path, uri: str, text: str) -> list[dict]:
+def diagnostics(root: Path, uri: str, text: str) -> list[dict[str, Any]]:
 	path = Path(unquote(urlparse(uri).path))
 	lines = text.split("\n")
-	out = []
+	out: list[dict[str, Any]] = []
 	for finding in lint(root, path, text):
 		row = max(0, finding.line - 1)
 		end = len(lines[row].rstrip("\r")) if row < len(lines) else 0

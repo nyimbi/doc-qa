@@ -17,6 +17,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
+from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -42,7 +43,31 @@ def load(path: Path) -> list[tuple[str, bool]]:
 	return rows
 
 
-def analyse(rows: list[tuple[str, bool]]) -> dict:
+class RuleScore(TypedDict):
+	rule: str
+	tp: int
+	fp: int
+	fn: int
+	precision: float
+	recall: float
+
+
+class DensityScore(TypedDict):
+	threshold: float
+	precision: float
+	recall: float
+	f1: float
+
+
+class Report(TypedDict):
+	documents: int
+	positives: int
+	negatives: int
+	density: DensityScore | None
+	rules: list[RuleScore]
+
+
+def analyse(rows: list[tuple[str, bool]]) -> Report:
 	with tempfile.TemporaryDirectory() as tmp:
 		root = Path(tmp)
 		cfg = docs_qa.Config(excludes=[])
@@ -63,7 +88,7 @@ def analyse(rows: list[tuple[str, bool]]) -> dict:
 				densities.append((density, positive))
 		positives = sum(1 for _, positive in rows if positive)
 		negatives = len(rows) - positives
-		rules = []
+		rules: list[RuleScore] = []
 		for rule_id, labels in sorted(hits.items()):
 			tp = sum(1 for label in labels if label)
 			fp = len(labels) - tp
@@ -72,7 +97,7 @@ def analyse(rows: list[tuple[str, bool]]) -> dict:
 			recall = tp / (tp + fn) if positives else 0.0
 			rules.append({"rule": rule_id, "tp": tp, "fp": fp, "fn": fn,
 				"precision": round(precision, 3), "recall": round(recall, 3)})
-		best = None
+		best: DensityScore | None = None
 		for threshold in sorted({density for density, _ in densities}):
 			tp = sum(1 for density, positive in densities if density >= threshold and positive)
 			fp = sum(1 for density, positive in densities if density >= threshold and not positive)

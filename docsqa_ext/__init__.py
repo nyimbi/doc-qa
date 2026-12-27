@@ -8,9 +8,11 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
+from typing import Any
 
 import docs_qa as dq
 
@@ -32,18 +34,20 @@ class UsageError(Exception):
 class Check:
 	name: str
 	rules: dict[str, tuple[str, str]]
-	fn: object
-	bad: object
-	good: object
+	fn: Callable[[Project], list[dq.Finding]]
+	bad: Fixture
+	good: Fixture
 	needs_exec: bool = False
 
 
+Fixture = dict[str, str] | Callable[[Path], None]
 CHECKS: dict[str, Check] = {}
 
 
-def check(name: str, rules: dict[str, tuple[str, str]], bad, good, needs_exec: bool = False):
+def check(name: str, rules: dict[str, tuple[str, str]], bad: Fixture, good: Fixture,
+		needs_exec: bool = False) -> Callable[[CheckFn], CheckFn]:
 	"""Register a check. `bad` and `good` are fixtures: {path: text}, or a function that fills a directory."""
-	def register(fn):
+	def register(fn: CheckFn) -> CheckFn:
 		assert name not in CHECKS, name
 		CHECKS[name] = Check(name, rules, fn, bad, good, needs_exec)
 		return fn
@@ -62,7 +66,7 @@ def load() -> None:
 class Project:
 	"""What the checks share: one parse of the documents and one walk of the repository."""
 
-	def __init__(self, root: Path, cfg, targets: list[Path] | None = None, allow_exec: bool = False):
+	def __init__(self, root: Path, cfg: dq.Config, targets: list[Path] | None = None, allow_exec: bool = False):
 		self.root = root.resolve()
 		self.cfg = cfg
 		self.allow_exec = allow_exec
@@ -70,17 +74,17 @@ class Project:
 		self.warnings: list[str] = []
 		self._commit_times: dict[str, int] = {}
 
-	def table(self, name: str) -> dict:
+	def table(self, name: str) -> dict[str, Any]:
 		value = self.cfg.raw.get(name)
 		return value if isinstance(value, dict) else {}
 
 	@cached_property
-	def docs(self) -> list:
+	def docs(self) -> list[dq.Doc]:
 		"""Every Markdown document in the repository, plus targets outside it."""
 		files = dq.collect_files(self.root, [self.root], self.cfg.excludes)
 		known = {path.resolve() for path in files}
 		files += sorted(path for path in (self.targets or ()) if path not in known and path.suffix.lower() == ".md")
-		docs = []
+		docs: list[dq.Doc] = []
 		for path in files:
 			try:
 				text = path.read_text(encoding="utf-8")
@@ -94,7 +98,7 @@ class Project:
 
 	@cached_property
 	def files(self) -> list[Path]:
-		out = []
+		out: list[Path] = []
 		for directory, names, filenames in os.walk(self.root):
 			names[:] = sorted(name for name in names if name not in SKIP_DIRS)
 			out += [Path(directory) / name for name in sorted(filenames)]
@@ -129,6 +133,10 @@ class Project:
 		return dq.Finding(rule_severity(rule_id), rule_id, path, line, message, col)
 
 
+# The name a check function has; Project exists by this point, so the alias can be built.
+CheckFn = Callable[[Project], list[dq.Finding]]
+
+
 def rule_severity(rule_id: str) -> str:
 	for item in CHECKS.values():
 		if rule_id in item.rules:
@@ -136,7 +144,7 @@ def rule_severity(rule_id: str) -> str:
 	return "warning"
 
 
-def enabled_names(cfg, requested: str | None) -> tuple[list[str], list[str]]:
+def enabled_names(cfg: dq.Config, requested: str | None) -> tuple[list[str], list[str]]:
 	"""Names asked for on the command line, and names the config file adds."""
 	load()
 	explicit = [name.strip() for name in (requested or "").split(",") if name.strip()]
@@ -149,7 +157,7 @@ def enabled_names(cfg, requested: str | None) -> tuple[list[str], list[str]]:
 	return explicit, [str(name) for name in configured if name not in explicit]
 
 
-def apply_checks(project: Project, explicit: list[str], configured: list[str]) -> list:
+def apply_checks(project: Project, explicit: list[str], configured: list[str]) -> list[dq.Finding]:
 	names = list(explicit)
 	blocked = [name for name in explicit if CHECKS[name].needs_exec and not project.allow_exec]
 	if blocked:
@@ -160,18 +168,18 @@ def apply_checks(project: Project, explicit: list[str], configured: list[str]) -
 			project.warnings.append(f"check '{name}' is enabled by config but needs --allow-exec; skipped")
 		else:
 			names.append(name)
-	findings = []
+	findings: list[dq.Finding] = []
 	for name in names:
 		findings += CHECKS[name].fn(project)
 	return filtered(project, findings)
 
 
-def filtered(project: Project, findings: list) -> list:
+def filtered(project: Project, findings: list[dq.Finding]) -> list[dq.Finding]:
 	"""Apply targets, ignore directives and config overrides, as core rules do."""
 	cfg = project.cfg
 	docs = {doc.path: doc for doc in project.docs}
-	directives: dict[Path, list] = {}
-	out = []
+	directives: dict[Path, list[dq.IgnoreDirective]] = {}
+	out: list[dq.Finding] = []
 	for finding in findings:
 		path = finding.path.resolve()
 		if project.targets is not None and path not in project.targets:
@@ -192,7 +200,7 @@ def filtered(project: Project, findings: list) -> list:
 	return out
 
 
-def run_fixture(item: Check, fixture) -> list:
+def run_fixture(item: Check, fixture: Fixture) -> list[dq.Finding]:
 	with tempfile.TemporaryDirectory() as tmp:
 		root = Path(tmp).resolve()
 		if callable(fixture):

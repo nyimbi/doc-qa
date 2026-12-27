@@ -7,6 +7,7 @@ import sys
 import unittest
 import zipfile
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -18,18 +19,15 @@ from test_reader import run  # noqa: E402
 BAD = "# A\n\nThis is a testament to the team.\n"
 
 
-def talk(tool: str, root: Path, data: bytes) -> subprocess.CompletedProcess:
+def talk(tool: str, root: Path, data: bytes) -> subprocess.CompletedProcess[bytes]:
 	return subprocess.run([sys.executable, str(REPO / "docs_qa.py"), tool, "--root", str(root)],
 		input=data, capture_output=True, timeout=30)
 
 
-class Serve(unittest.TestCase):
-	setUp = shared.Reader.setUp
-	tearDown = shared.Reader.tearDown
-	write = shared.Reader.write
+class Serve(shared.TempCase):
 
 	def test_mcp_session(self):
-		requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+		requests: list[dict[str, Any]] = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
 			{"jsonrpc": "2.0", "method": "notifications/initialized"},
 			{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "check_text", "arguments": {"text": BAD}}},
 			{"jsonrpc": "2.0", "id": 3, "method": "tools/call",
@@ -43,9 +41,10 @@ class Serve(unittest.TestCase):
 	def test_lsp_session(self):
 		stream = io.BytesIO()
 		uri = (self.root / "a.md").as_uri()
-		for message in ({"id": 1, "method": "initialize", "params": {}},
-				{"method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "text": BAD}}},
-				{"id": 2, "method": "shutdown"}, {"method": "exit"}):
+		messages: tuple[dict[str, Any], ...] = ({"id": 1, "method": "initialize", "params": {}},
+			{"method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "text": BAD}}},
+			{"id": 2, "method": "shutdown"}, {"method": "exit"})
+		for message in messages:
 			serve.send(stream, message)
 		result = talk("lsp", self.root, stream.getvalue())
 		self.assertEqual(result.returncode, 0, result.stderr)

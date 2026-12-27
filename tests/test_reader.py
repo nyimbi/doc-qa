@@ -4,9 +4,10 @@ import contextlib
 import io
 import json
 import sys
-import tempfile
 import threading
 import unittest
+from collections.abc import Callable, Generator
+from typing import Any
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -14,10 +15,11 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 import docs_qa as dq  # noqa: E402
 import docsqa_ext  # noqa: E402
+from test_truth import TempCase  # noqa: E402
 
 
 @contextlib.contextmanager
-def fake_model(reply):
+def fake_model(reply: Callable[[dict[str, Any]], str]) -> Generator[tuple[str, list[dict[str, Any]]], None, None]:
 	"""A local OpenAI-compatible server. `reply` maps the request body to the answer text."""
 	seen = []
 
@@ -31,7 +33,7 @@ def fake_model(reply):
 			self.end_headers()
 			self.wfile.write(data)
 
-		def log_message(self, *args):
+		def log_message(self, format: str, *args: object) -> None:
 			pass
 
 	server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -50,21 +52,9 @@ def run(*argv: str) -> tuple[int, str]:
 	return status, out.getvalue()
 
 
-class Reader(unittest.TestCase):
-	def setUp(self):
-		self.tmp = tempfile.TemporaryDirectory()
-		self.root = Path(self.tmp.name).resolve()
+class Reader(TempCase):
 
-	def tearDown(self):
-		self.tmp.cleanup()
-
-	def write(self, name: str, body: str) -> Path:
-		path = self.root / name
-		path.parent.mkdir(parents=True, exist_ok=True)
-		path.write_text(body, encoding="utf-8")
-		return path
-
-	def findings(self, name: str) -> list[dict]:
+	def findings(self, name: str) -> list[dict[str, Any]]:
 		_, out = run("--root", str(self.root), "--check", name, "--format", "json")
 		return json.loads(out[:out.rfind("}") + 1])["findings"]
 

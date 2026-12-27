@@ -5,6 +5,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -16,10 +17,7 @@ from test_reader import fake_model, run  # noqa: E402
 OLD = "# T\n\nWe delve into the cache. It may hold 500 rows from Postgres, not more, see [docs](a.md).\n"
 
 
-class Writing(unittest.TestCase):
-	setUp = shared.Reader.setUp
-	tearDown = shared.Reader.tearDown
-	write = shared.Reader.write
+class Writing(shared.TempCase):
 
 	def test_reflow_loses_nothing(self):
 		self.assertEqual(writing.compare(OLD, OLD.replace("500 rows", "500\nrows")), ([], []))
@@ -46,7 +44,7 @@ class Writing(unittest.TestCase):
 	def test_rewrite_keeps_only_verified_changes(self):
 		page = self.write("a.md", "# A\n\nWe leverage 3 caches.\n\nWe leverage 4 queues.\n")
 
-		def reply(body):
+		def reply(body: dict[str, Any]) -> str:
 			return "We use 3 caches." if "3 caches" in body["messages"][1]["content"] else "We use queues."
 
 		with fake_model(reply) as (url, _):
@@ -63,7 +61,7 @@ class Writing(unittest.TestCase):
 		self.assertTrue((self.root / writing.PROFILE).is_file())
 
 	def test_learn_edits_from_history(self):
-		def git(*args):
+		def git(*args: str) -> None:
 			subprocess.run(["git", "-C", str(self.root), "-c", "user.name=c", "-c", "user.email=c@example.invalid",
 				"-c", "commit.gpgsign=false", *args], check=True, capture_output=True)
 

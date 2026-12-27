@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -21,7 +22,7 @@ def write(root: Path, name: str, body: str) -> Path:
 	return path
 
 
-def check(root: Path, name: str) -> list:
+def check(root: Path, name: str) -> list[dq.Finding]:
 	doc = dq.parse_document(root / name, root, (root / name).read_text(encoding="utf-8"))
 	ctx = dq.Context(root, dq.Config(excludes=[]), [], dict(dq.CANARY_LINKS))
 	ctx.docs[doc.path.resolve()] = doc
@@ -149,6 +150,7 @@ class ConfigTest(unittest.TestCase):
 			root = Path(tmp)
 			write(root, "pyproject.toml", '[tool.docs-qa]\nexclude=["vendored"]\n[tool.docs-qa.rules.SLOP001]\nseverity="warning"\n')
 			cfg, path = dq.load_config(root, None)
+			assert path is not None
 			self.assertEqual(cfg.severity["SLOP001"], "warning")
 			self.assertIn("vendored", cfg.excludes)
 			self.assertEqual(path.name, "pyproject.toml")
@@ -230,7 +232,7 @@ class FixTest(unittest.TestCase):
 
 
 class RewriteSlopTest(unittest.TestCase):
-	def doc(self, body):
+	def doc(self, body: str) -> dq.Doc:
 		tmp = tempfile.mkdtemp(prefix="docs-qa-rewrite-")
 		self.addCleanup(shutil.rmtree, tmp, True)
 		root = Path(tmp)
@@ -258,7 +260,7 @@ class RewriteSlopTest(unittest.TestCase):
 
 
 class RemovalSafetyTest(unittest.TestCase):
-	def fixed(self, line, **kw):
+	def fixed(self, line: str, **kw: Any) -> str:
 		tmp = tempfile.mkdtemp(prefix="docs-qa-safe-")
 		self.addCleanup(shutil.rmtree, tmp, True)
 		root = Path(tmp)
@@ -313,7 +315,7 @@ class RemovalSafetyTest(unittest.TestCase):
 
 
 class SlopSignalTest(unittest.TestCase):
-	def rules(self, body):
+	def rules(self, body: str) -> list[str]:
 		with tempfile.TemporaryDirectory() as tmp:
 			write(Path(tmp), "a.md", body)
 			return [f.rule for f in check(Path(tmp), "a.md")]
@@ -498,7 +500,7 @@ class CalibrateTest(unittest.TestCase):
 
 
 class AssetTest(unittest.TestCase):
-	def run_cli(self, root, *args):
+	def run_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root), *args],
 			capture_output=True, text=True)
 
@@ -538,7 +540,7 @@ class ReviewTest(unittest.TestCase):
 
 
 class StdinTest(unittest.TestCase):
-	def run_stdin(self, text, *args):
+	def run_stdin(self, text: str, *args: str) -> subprocess.CompletedProcess[str]:
 		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", ".", "--stdin", *args],
 			input=text, capture_output=True, text=True)
 
@@ -566,7 +568,7 @@ class StdinTest(unittest.TestCase):
 
 
 class IntegrationTest(unittest.TestCase):
-	def run_cli(self, root, *args):
+	def run_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root), *args],
 			capture_output=True, text=True)
 
@@ -603,12 +605,12 @@ class IntegrationTest(unittest.TestCase):
 			self.assertEqual(payload["summary"]["files"], 1)
 			self.assertEqual(payload["findings"][0]["path"], "changed.md")
 
-	def run_git(self, root, *args):
+	def run_git(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 		return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True)
 
 
 class CliTest(unittest.TestCase):
-	def run_cli(self, root, *args):
+	def run_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 		return subprocess.run([sys.executable, str(ROOT / "docs_qa.py"), "--root", str(root), *args],
 			capture_output=True, text=True)
 

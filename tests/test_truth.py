@@ -14,17 +14,19 @@ import docsqa_ext  # noqa: E402
 from docsqa_ext import truth  # noqa: E402
 
 
-def qa(root: Path, *args: str) -> subprocess.CompletedProcess:
+def qa(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 	return subprocess.run([sys.executable, str(REPO / "docs_qa.py"), "--root", str(root), *args],
 		capture_output=True, text=True)
 
 
-class Optional(unittest.TestCase):
-	def setUp(self):
+class TempCase(unittest.TestCase):
+	"""A test with a root directory of its own, cleaned up afterwards."""
+
+	def setUp(self) -> None:
 		self.tmp = tempfile.TemporaryDirectory()
 		self.root = Path(self.tmp.name).resolve()
 
-	def tearDown(self):
+	def tearDown(self) -> None:
 		self.tmp.cleanup()
 
 	def write(self, name: str, body: str) -> Path:
@@ -35,6 +37,9 @@ class Optional(unittest.TestCase):
 
 	def rules(self, *args: str) -> list[str]:
 		return [f["rule"] for f in json.loads(qa(self.root, "--json", *args).stdout)["findings"]]
+
+
+class Optional(TempCase):
 
 	def test_every_optional_rule_has_a_working_canary(self):
 		failures, count = docsqa_ext.canary()

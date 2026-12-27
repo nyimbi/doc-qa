@@ -15,10 +15,7 @@ from docsqa_ext import trust  # noqa: E402
 from test_reader import run  # noqa: E402
 
 
-class Trust(unittest.TestCase):
-	setUp = shared.Reader.setUp
-	tearDown = shared.Reader.tearDown
-	write = shared.Reader.write
+class Trust(shared.TempCase):
 
 	def test_wilson_interval(self):
 		low, high = trust.wilson(9, 10)

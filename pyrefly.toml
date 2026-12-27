@@ -1,0 +1,8 @@
+# Pyrefly 1.5 settings. Requires Python 3.11, which has no typing.override,
+# so the decorator cannot be used; bad-override still reports a signature mismatch.
+preset = "strict"
+project-includes = ["*.py", "docsqa_ext/**/*.py", "tests/**/*.py", "bench/**/*.py"]
+search-path = ["tests"]
+
+[errors]
+missing-override-decorator = false
