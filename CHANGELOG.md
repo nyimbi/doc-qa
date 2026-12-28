@@ -1,11 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.10.0
 
-Types:
-
-- `pyrefly.toml` runs the strict preset over every Python file, tests included. `pyrefly check` reports nothing, and CI runs it.
-- The 426 findings it first reported are fixed, not silenced: `Rule.fn` and `Check.fn` are callables, `stats`, `features` and the JSON tables carry real types, and the test classes share one base class instead of copying `setUp` around.
+The optional checks close the gaps found in review, and the whole repository passes a strict type check.
 
 Added:
 
@@ -32,6 +29,11 @@ Fixed:
 - The MCP tool call caught `UnicodeDecodeError` after `ValueError`, which already covers it.
 - A `pyproject.toml` without a `[tool.docs-qa]` table no longer hides `.docs-qa.toml`.
 - `GLOSS001` counted no word that ended a sentence.
+
+Types:
+
+- `pyrefly.toml` runs the strict preset over every Python file, tests included. `pyrefly check` reports nothing, and CI runs it.
+- The 426 findings it first reported are fixed, not silenced: `Rule.fn` and `Check.fn` are callables, `stats`, `features` and the JSON tables carry real types, and the test classes share one base class instead of copying `setUp` around.
 
 ## 2.9.1
 
